@@ -152,3 +152,21 @@ export interface BatchZipExportConfig {
   includeJsonReports: boolean;
   includeBatchManifest: boolean;
 }
+
+export type EvidenceSource = 'RAW_INPUT' | 'LEGACY_CONVERTER' | 'TAMIL_NORMALIZER' | 'MORPHOLOGY_ENGINE' | 'GEMINI';
+export type DecisionState = 'SELECTED' | 'FALLBACK' | 'DETERMINISTIC';
+export interface EvidenceRecord { source: EvidenceSource; originalText: string; normalizedText: string; requestedEncoding: EncodingType; conversionPerformed: boolean; normalizationFixes: number; morphologyAnnotations: string[]; selectedGeminiModel?: string; timestamp: string; decisionState: DecisionState; }
+export interface TokenEvidence { tokenId: string; originalText: string; normalizedText: string; records: EvidenceRecord[]; }
+export interface ProvenanceRecord { originalText: string; normalizedText: string; requestedEncoding: EncodingType; conversionPerformed: boolean; normalizationFixes: number; morphologyAnnotations: string[]; selectedGeminiModel?: string; timestamp: string; decisionState: DecisionState; }
+
+export interface OCRProcessResult {
+  provenance?: ProvenanceRecord;
+  evidence?: TokenEvidence[];
+  decisionState?: DecisionState;
+}
+
+export interface OCRProcessResult {
+  claimDecisions?: import('./lib/claimGate').ClaimGateDecision[];
+}
+
+

@@ -391,6 +391,35 @@ assert(
   `Multilingual Government Lexicon dictionary verified across all Indian languages`
 );
 
+import { createEvidenceLedger } from './src/lib/evidenceLedger';
+
+const rawEvidenceBamini = 'jkpo;ehL murpd; rpwg;G mwpf;if';
+const evidenceConvertedBamini = convertLegacyToUnicode(rawEvidenceBamini, 'BAMINI');
+const evidenceNormalizedBamini = normalizeTamilScript(evidenceConvertedBamini);
+const evidenceWords = enrichWordTokens(evidenceNormalizedBamini.normalized.split(/\s+/).filter(Boolean));
+const evidenceLedger = createEvidenceLedger({ rawText: rawEvidenceBamini, normalizedText: evidenceNormalizedBamini.normalized, requestedEncoding: 'BAMINI', conversionPerformed: true, normalizationFixes: evidenceNormalizedBamini.fixesCount, words: evidenceWords, decisionState: 'DETERMINISTIC', timestamp: '2026-09-07T00:00:00.000Z' });
+assert(evidenceLedger.provenance.normalizedText === evidenceNormalizedBamini.normalized, 'Evidence ledger preserves byte-for-byte normalized BAMINI output');
+assert(evidenceLedger.evidence?.length === evidenceWords.length && evidenceLedger.evidence?.[0].records[0].source === 'LEGACY_CONVERTER', 'Evidence ledger creates token records for deterministic BAMINI conversion');
+
+import { evaluateClaim, normalizeEvidence } from './src/lib/claimGate';
+const tamilObserved = '\u0B85\u0BB0\u0B9A\u0BA9';
+const tamilProposed = '\u0B85\u0BB0\u0B9A\u0BA3';
+const noChangeClaim = evaluateClaim({ observedValue: '\u0BA4\u0BAE\u0BB4\u0BA8\u0B9F', proposedValue: '\u0BA4\u0BAE\u0BB4\u0BA8\u0B9F', evidence: [], conflictingEvidence: [], sourceAgreementCount: 1, independentSourceCount: 1 });
+assert(noChangeClaim.state === 'ACCEPT' && noChangeClaim.reasonCode === 'NO_CHANGE', 'ClaimGate accepts unchanged observation without calling it a correction');
+const emptyEvidence = normalizeEvidence([]);
+const noEvidenceClaim = evaluateClaim({ observedValue: tamilObserved, proposedValue: tamilProposed, evidence: [], conflictingEvidence: [], sourceAgreementCount: 0, independentSourceCount: 0 });
+assert(emptyEvidence.length === 0 && ['REVIEW', 'UNRESOLVED'].includes(noEvidenceClaim.state) && noEvidenceClaim.reasonCode === 'INSUFFICIENT_EVIDENCE', 'normalizeEvidence preserves empty evidence and ClaimGate rejects unsupported change');
+const visualLexicalEvidence = normalizeEvidence([{ source: 'visual', strength: 'DIRECT', independent: true }, { source: 'lexicon', strength: 'LINGUISTIC', independent: true }]);
+const corroboratedClaim = evaluateClaim({ observedValue: tamilObserved, proposedValue: tamilProposed, evidence: [{ source: 'visual', strength: 'DIRECT', independent: true }, { source: 'lexicon', strength: 'LINGUISTIC', independent: true }], conflictingEvidence: [], sourceAgreementCount: 2, independentSourceCount: 2 });
+assert(visualLexicalEvidence[0].kind === 'VISUAL' && visualLexicalEvidence[1].kind === 'LEXICAL' && corroboratedClaim.state === 'ACCEPT', 'normalizeEvidence canonicalizes independent visual and lexical evidence');
+const contradictionEvidence = normalizeEvidence([{ source: 'ocr-a', strength: 'DIRECT', independent: true }]);
+const protectedAmountClaim = evaluateClaim({ observedValue: '100', proposedValue: '1000', evidence: [{ source: 'ocr-a', strength: 'DIRECT', independent: true }], conflictingEvidence: [{ source: 'ocr-b', strength: 'DIRECT', independent: true }], protectedKind: 'amount', sourceAgreementCount: 1, independentSourceCount: 2 });
+assert(contradictionEvidence[0].kind === 'VISUAL' && protectedAmountClaim.state === 'REVIEW', 'normalizeEvidence canonicalizes visual contradiction and ClaimGate reviews protected amount');
+const contradictionClaim = evaluateClaim({ observedValue: tamilObserved, proposedValue: tamilProposed, evidence: [{ source: 'ocr-a', strength: 'DIRECT', independent: true }], conflictingEvidence: [{ source: 'ocr-b', strength: 'DIRECT', independent: true }], sourceAgreementCount: 1, independentSourceCount: 2 });
+assert(contradictionClaim.state === 'REVIEW' && contradictionClaim.reasonCode === 'CONTRADICTION', 'ClaimGate reviews unresolved independent-source contradiction');
+const humanEvidence = normalizeEvidence([{ source: 'reviewer', strength: 'HUMAN', humanConfirmed: true }]);
+const humanClaim = evaluateClaim({ observedValue: tamilObserved, proposedValue: tamilProposed, evidence: [{ source: 'reviewer', strength: 'HUMAN', humanConfirmed: true }], conflictingEvidence: [], sourceAgreementCount: 1, independentSourceCount: 1 });
+assert(humanEvidence[0].humanConfirmed && humanClaim.state === 'ACCEPT' && humanClaim.reasonCode === 'HUMAN_CONFIRMED', 'normalizeEvidence preserves human confirmation and ClaimGate accepts it');
 // -------------------------------------------------------------
 // SUMMARY
 // -------------------------------------------------------------
@@ -405,3 +434,9 @@ if (passedCount === totalCount) {
 } else {
   process.exit(1);
 }
+
+
+
+
+
+

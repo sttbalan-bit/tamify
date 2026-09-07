@@ -6,6 +6,8 @@ import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import { setGlobalDispatcher, Agent } from 'undici';
 import { detectEncoding, convertLegacyToUnicode } from './src/lib/legacyConverters.ts';
 import { normalizeTamilScript, enrichWordTokens, GOV_LEGAL_LEXICON, extractTamilDocumentStructureAndMetadata } from './src/lib/tamilMorphology.ts';
+import { createEvidenceLedger } from './src/lib/evidenceLedger.ts';
+import { evaluateClaim } from './src/lib/claimGate.ts';
 
 dotenv.config();
 
@@ -408,6 +410,20 @@ Requested Mode: ${requestedEncoding || 'AUTO_DETECT'}`;
       };
     });
 
+    const flattenedWords = enrichedLines.flatMap((line: any) => line.words);
+    const ledger = createEvidenceLedger({
+      rawText,
+      normalizedText: parsedData.fullUnicodeText || enrichedLines.map((l: any) => l.tamilText).join('\n'),
+      requestedEncoding: requestedEncoding || 'AUTO_DETECT',
+      conversionPerformed: Boolean(rawText && requestedEncoding && requestedEncoding !== 'AUTO_DETECT' && modelUsed === 'deterministic-fallback'),
+      normalizationFixes: totalLigaturesFixed,
+      words: flattenedWords,
+      selectedGeminiModel: modelUsed === 'deterministic-fallback' ? undefined : modelUsed,
+      decisionState: modelUsed === 'deterministic-fallback' ? 'DETERMINISTIC' : 'SELECTED'
+    });
+
+    const claimDecisions = flattenedWords.map((word: any) => evaluateClaim({ observedValue: word.originalText || word.text, proposedValue: word.text, evidence: [], conflictingEvidence: [], sourceAgreementCount: 1, independentSourceCount: 1 }));
+
     const result = {
       detectedEncoding: parsedData.detectedEncoding || (imageBase64 ? 'SCANNED_IMAGE_OCR' : 'UNICODE'),
       encodingConfidence: parsedData.encodingConfidence || 0.96,
@@ -443,6 +459,10 @@ Requested Mode: ${requestedEncoding || 'AUTO_DETECT'}`;
         archaicGlyphsResolved: 12
       },
       processingTimeMs: Date.now() - startTime,
+      provenance: ledger.provenance,
+      evidence: ledger.evidence,
+      decisionState: ledger.provenance.decisionState,
+      claimDecisions,
       logs: [
         `OCR Ensemble completed with ${modelUsed}`,
         `Extracted ${enrichedLines.length} lines and ${(parsedData.tables || []).length} structured tables`,
@@ -519,3 +539,9 @@ async function startServer() {
 }
 
 startServer();
+
+
+
+
+
+
