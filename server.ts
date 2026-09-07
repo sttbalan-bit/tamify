@@ -7,7 +7,7 @@ import { setGlobalDispatcher, Agent } from 'undici';
 import { detectEncoding, convertLegacyToUnicode } from './src/lib/legacyConverters.ts';
 import { normalizeTamilScript, enrichWordTokens, GOV_LEGAL_LEXICON, extractTamilDocumentStructureAndMetadata } from './src/lib/tamilMorphology.ts';
 import { createEvidenceLedger } from './src/lib/evidenceLedger.ts';
-import { evaluateClaim } from './src/lib/claimGate.ts';
+import { buildOcrClaimDecisions } from './src/lib/ocrDecisionBoundary.ts';
 
 dotenv.config();
 
@@ -422,7 +422,7 @@ Requested Mode: ${requestedEncoding || 'AUTO_DETECT'}`;
       decisionState: modelUsed === 'deterministic-fallback' ? 'DETERMINISTIC' : 'SELECTED'
     });
 
-    const claimDecisions = flattenedWords.map((word: any) => evaluateClaim({ observedValue: word.originalText || word.text, proposedValue: word.text, evidence: [], conflictingEvidence: [], sourceAgreementCount: 1, independentSourceCount: 1 }));
+    const claimDecisions = buildOcrClaimDecisions(flattenedWords.map((word: any) => ({ observedValue: word.originalText || word.text, proposedValue: word.text, sourceAgreementCount: 1, independentSourceCount: 1 })));
 
     const result = {
       detectedEncoding: parsedData.detectedEncoding || (imageBase64 ? 'SCANNED_IMAGE_OCR' : 'UNICODE'),
@@ -539,6 +539,7 @@ async function startServer() {
 }
 
 startServer();
+
 
 
 

@@ -420,6 +420,21 @@ assert(contradictionClaim.state === 'REVIEW' && contradictionClaim.reasonCode ==
 const humanEvidence = normalizeEvidence([{ source: 'reviewer', strength: 'HUMAN', humanConfirmed: true }]);
 const humanClaim = evaluateClaim({ observedValue: tamilObserved, proposedValue: tamilProposed, evidence: [{ source: 'reviewer', strength: 'HUMAN', humanConfirmed: true }], conflictingEvidence: [], sourceAgreementCount: 1, independentSourceCount: 1 });
 assert(humanEvidence[0].humanConfirmed && humanClaim.state === 'ACCEPT' && humanClaim.reasonCode === 'HUMAN_CONFIRMED', 'normalizeEvidence preserves human confirmation and ClaimGate accepts it');
+import { buildOcrClaimDecisions } from './src/lib/ocrDecisionBoundary';
+const integrationObserved = String.fromCodePoint(0x0B85, 0x0BB0, 0x0B9A, 0x0BA9);
+const integrationProposed = String.fromCodePoint(0x0B85, 0x0BB0, 0x0B9A, 0x0BA3);
+const noChangeBoundary = buildOcrClaimDecisions([{ observedValue: integrationObserved, proposedValue: integrationObserved, sourceAgreementCount: 1, independentSourceCount: 1 }])[0];
+assert(noChangeBoundary.state === 'ACCEPT' && noChangeBoundary.reasonCode === 'NO_CHANGE', 'OCR decision boundary records unchanged observation without correction');
+const unsupportedBoundary = buildOcrClaimDecisions([{ observedValue: integrationObserved, proposedValue: integrationProposed }])[0];
+assert(['REVIEW', 'UNRESOLVED'].includes(unsupportedBoundary.state) && unsupportedBoundary.reasonCode === 'INSUFFICIENT_EVIDENCE', 'OCR decision boundary rejects changed Tamil candidate without evidence');
+const corroboratedBoundary = buildOcrClaimDecisions([{ observedValue: integrationObserved, proposedValue: integrationProposed, evidence: [{ source: 'visual', strength: 'DIRECT', independent: true }, { source: 'lexicon', strength: 'LINGUISTIC', independent: true }], sourceAgreementCount: 2, independentSourceCount: 2 }])[0];
+assert(corroboratedBoundary.state === 'ACCEPT' && corroboratedBoundary.reasonCode === 'INDEPENDENT_AGREEMENT', 'OCR decision boundary accepts independent visual and lexical evidence');
+const contradictoryBoundary = buildOcrClaimDecisions([{ observedValue: integrationObserved, proposedValue: integrationProposed, evidence: [{ source: 'ocr-a', strength: 'DIRECT', independent: true }], conflictingEvidence: [{ source: 'ocr-b', strength: 'DIRECT', independent: true }], sourceAgreementCount: 1, independentSourceCount: 2 }])[0];
+assert(contradictoryBoundary.state === 'REVIEW' && contradictoryBoundary.reasonCode === 'CONTRADICTION', 'OCR decision boundary reviews conflicting independent sources');
+const humanBoundary = buildOcrClaimDecisions([{ observedValue: integrationObserved, proposedValue: integrationProposed, evidence: [{ source: 'reviewer', strength: 'HUMAN', humanConfirmed: true }], sourceAgreementCount: 1, independentSourceCount: 1 }])[0];
+assert(humanBoundary.state === 'ACCEPT' && humanBoundary.reasonCode === 'HUMAN_CONFIRMED', 'OCR decision boundary accepts human-confirmed candidate');
+const protectedBoundary = buildOcrClaimDecisions([{ observedValue: '142', proposedValue: '143', protectedKind: 'go_number', evidence: [{ source: 'ocr-a', strength: 'DIRECT', independent: true }], conflictingEvidence: [{ source: 'ocr-b', strength: 'DIRECT', independent: true }], sourceAgreementCount: 1, independentSourceCount: 2 }])[0];
+assert(protectedBoundary.state !== 'ACCEPT', 'OCR decision boundary never silently accepts protected-field conflict');
 // -------------------------------------------------------------
 // SUMMARY
 // -------------------------------------------------------------
@@ -434,6 +449,7 @@ if (passedCount === totalCount) {
 } else {
   process.exit(1);
 }
+
 
 
 
