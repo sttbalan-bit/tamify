@@ -435,6 +435,14 @@ const humanBoundary = buildOcrClaimDecisions([{ observedValue: integrationObserv
 assert(humanBoundary.state === 'ACCEPT' && humanBoundary.reasonCode === 'HUMAN_CONFIRMED', 'OCR decision boundary accepts human-confirmed candidate');
 const protectedBoundary = buildOcrClaimDecisions([{ observedValue: '142', proposedValue: '143', protectedKind: 'go_number', evidence: [{ source: 'ocr-a', strength: 'DIRECT', independent: true }], conflictingEvidence: [{ source: 'ocr-b', strength: 'DIRECT', independent: true }], sourceAgreementCount: 1, independentSourceCount: 2 }])[0];
 assert(protectedBoundary.state !== 'ACCEPT', 'OCR decision boundary never silently accepts protected-field conflict');
+import { compareOcrCandidates, unavailableSecondOcr } from './src/lib/secondOcrAdapter';
+import { readFileSync } from 'fs';
+const secondOcrFixture = readFileSync(new URL('./test-fixtures/gazette-1968-second-ocr.txt', import.meta.url), 'utf8').trim();
+const independentFixture = { source: 'TESSERACT' as const, text: 'Gazette 1968\nOrder 143', words: ['Gazette', '1968', 'Order', '143'], boxes: [], diagnostics: ['fixture'], available: true };
+const disagreement = compareOcrCandidates(secondOcrFixture, independentFixture);
+assert(disagreement.wordDisagreementCount === 1 && disagreement.numericDateDisagreementCount === 1 && disagreement.boundingBoxOverlap === null, 'Second OCR fixture reports numeric disagreement without fusion');
+const unavailable = unavailableSecondOcr('fixture unavailable');
+assert(!unavailable.available && unavailable.source === 'TESSERACT' && unavailable.words.length === 0, 'Second OCR adapter failure is structured and non-fatal');
 // -------------------------------------------------------------
 // SUMMARY
 // -------------------------------------------------------------
@@ -449,6 +457,7 @@ if (passedCount === totalCount) {
 } else {
   process.exit(1);
 }
+
 
 
 

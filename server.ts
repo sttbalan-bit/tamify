@@ -8,6 +8,7 @@ import { detectEncoding, convertLegacyToUnicode } from './src/lib/legacyConverte
 import { normalizeTamilScript, enrichWordTokens, GOV_LEGAL_LEXICON, extractTamilDocumentStructureAndMetadata } from './src/lib/tamilMorphology.ts';
 import { createEvidenceLedger } from './src/lib/evidenceLedger.ts';
 import { buildOcrClaimDecisions } from './src/lib/ocrDecisionBoundary.ts';
+import { compareOcrCandidates, runSecondOcr, unavailableSecondOcr } from './src/lib/secondOcrAdapter.ts';
 
 dotenv.config();
 
@@ -374,6 +375,11 @@ Requested Mode: ${requestedEncoding || 'AUTO_DETECT'}`;
       }
     }
 
+    const secondOcrCandidate = imageBase64
+      ? await runSecondOcr({ data: Buffer.from((imageBase64.includes(',') ? imageBase64.split(',').pop()! : imageBase64).replace(/\s+/g, ''), 'base64'), mimeType: mimeType || 'image/jpeg' })
+      : unavailableSecondOcr('Second OCR is only evaluated for image/PDF input.');
+    const disagreementDiagnostics = compareOcrCandidates(parsedData.fullUnicodeText || '', secondOcrCandidate);
+
     // Enrich line tokens with morphological, sandhi, and ISO 15919 transliteration data
     let highCount = 0;
     let medCount = 0;
@@ -463,6 +469,8 @@ Requested Mode: ${requestedEncoding || 'AUTO_DETECT'}`;
       evidence: ledger.evidence,
       decisionState: ledger.provenance.decisionState,
       claimDecisions,
+      secondOcr: secondOcrCandidate,
+      disagreementDiagnostics,
       logs: [
         `OCR Ensemble completed with ${modelUsed}`,
         `Extracted ${enrichedLines.length} lines and ${(parsedData.tables || []).length} structured tables`,
@@ -539,6 +547,7 @@ async function startServer() {
 }
 
 startServer();
+
 
 
 
