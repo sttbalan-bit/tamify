@@ -66,6 +66,7 @@ def parse_government_order_structure(raw_text: str, document_title: str = "Tamil
         "department": "",
         "orderNumber": "",
         "dateStr": "",
+        "publicationLine": "",
         "place": "",
         "subject": "",
         "reference": "",
@@ -96,11 +97,77 @@ def parse_government_order_structure(raw_text: str, document_title: str = "Tamil
                 if value:
                     metadata["orderNumber"] = value
 
-        # Date evidence
+        # Date evidence: prefer the Gazette publication date over
+        # dates appearing later in schedules/tables/body text.
         if not metadata["dateStr"]:
-            if re.search(r"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b", line):
-                metadata["dateStr"] = line
-            elif "கிழமை" in line and re.search(r"19\d{2}", line):
+            publication_date = (
+                "சென்னை" in line
+                and "கிழமை" in line
+                and re.search(r"19\d{2}", line)
+            )
+
+            explicit_date = (
+                ("நாள்" in line or "தேதி" in line)
+                and re.search(r"19\d{2}", line)
+            )
+
+            numeric_date = re.search(
+                r"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b",
+                line
+            )
+
+            if publication_date or explicit_date:
+                # Preserve the full publication line separately while exposing
+                # a canonical machine-readable date in dateStr.
+                metadata["publicationLine"] = line
+
+                m = re.search(
+                    r"(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{4})",
+                    line
+                )
+
+                if m:
+                    metadata["dateStr"] = (
+                        f"{int(m.group(1)):02d}-"
+                        f"{int(m.group(2)):02d}-"
+                        f"{m.group(3)}"
+                    )
+                else:
+                    tamil_months = {
+                        "ஜனவரி": "01",
+                        "பிப்ரவரி": "02",
+                        "மார்ச்": "03",
+                        "ஏப்ரல்": "04",
+                        "மே": "05",
+                        "ஜூன்": "06",
+                        "ஜூலை": "07",
+                        "ஆகஸ்டு": "08",
+                        "ஆகஸ்ட்": "08",
+                        "செப்டம்பர்": "09",
+                        "அக்டோபர்": "10",
+                        "நவம்பர்": "11",
+                        "டிசம்பர்": "12",
+                    }
+
+                    month = next(
+                        (num for name, num in tamil_months.items() if name in line),
+                        None
+                    )
+
+                    day_year = re.search(
+                        r"(\d{1,2})[^\d]+(19\d{2}|20\d{2})",
+                        line
+                    )
+
+                    if month and day_year:
+                        metadata["dateStr"] = (
+                            f"{int(day_year.group(1)):02d}-"
+                            f"{month}-"
+                            f"{day_year.group(2)}"
+                        )
+                    else:
+                        metadata["dateStr"] = line
+            elif numeric_date and idx < 12:
                 metadata["dateStr"] = line
 
         # Place evidence
