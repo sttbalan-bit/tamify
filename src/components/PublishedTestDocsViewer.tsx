@@ -18,6 +18,7 @@ import {
   BookOpen
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { downloadBlobSafely } from '../lib/androidBridge';
 import {
   PUBLISHED_BENCHMARK_ITEMS,
   PublishedTestItem,
@@ -47,14 +48,7 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
     try {
       setDownloadingItemKey(`pdf-${item.sample.id}`);
       const pdfBlob = await generateTestPdfBlob(item.sample);
-      const url = URL.createObjectURL(pdfBlob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = item.testPdfName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await downloadBlobSafely(pdfBlob, item.testPdfName);
 
       setToastMessage(`Downloaded Test PDF: ${item.testPdfName}`);
       setTimeout(() => setToastMessage(null), 4000);
@@ -71,14 +65,7 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
     try {
       setDownloadingItemKey(`docx-${item.sample.id}`);
       const docxBlob = await generateSampleResultDocxBlob(item.sample);
-      const url = URL.createObjectURL(docxBlob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = item.resultDocxName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await downloadBlobSafely(docxBlob, item.resultDocxName);
 
       setToastMessage(`Downloaded Result DOCX: ${item.resultDocxName} (TAU-Marutham Font)`);
       setTimeout(() => setToastMessage(null), 4000);
@@ -100,14 +87,7 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
         setZipProgressMsg(`${msg} (${percent}%)`);
       });
 
-      const url = URL.createObjectURL(suite.blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = suite.filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await downloadBlobSafely(suite.blob, suite.filename);
 
       confetti({
         particleCount: 120,

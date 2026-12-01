@@ -10,8 +10,8 @@ import {
   Play,
   Eye,
   FolderArchive,
+  FileSpreadsheet,
   Check,
-  X,
   Sparkles
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -23,6 +23,9 @@ import {
 } from '../types';
 import { exportBatchToZip } from '../lib/batchZipExporter';
 import { generateTamilDocxBlob } from '../lib/docxGenerator';
+import { generateTamilXlsxBlob } from '../lib/excelGenerator';
+import { downloadBlobSafely, buildExportFilename } from '../lib/androidBridge';
+import { SavedFileBanner } from './SavedFileBanner';
 
 interface BatchProcessingQueueProps {
   queue: BatchQueueItem[];
@@ -43,7 +46,6 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isExportingZip, setIsExportingZip] = useState<boolean>(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Metrics
   const totalCount = queue.length;
@@ -133,17 +135,22 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
         includeConfidenceSummary: false
       });
 
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      const filename = `${item.name.replace(/\.[^/.]+$/, '')}_TAU_Marutham.docx`;
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const filename = buildExportFilename(item.name.replace(/\.[^/.]+$/, ''), '_TAU_Marutham.docx');
+      await downloadBlobSafely(blob, filename);
     } catch (e) {
       console.error('Failed to download single docx:', e);
+    }
+  };
+
+  // Single file instant Excel (.xlsx) download
+  const handleDownloadSingleXlsx = async (item: BatchQueueItem) => {
+    if (!item.result) return;
+    try {
+      const blob = await generateTamilXlsxBlob(item.result);
+      const filename = buildExportFilename(item.name.replace(/\.[^/.]+$/, ''), '_Tables.xlsx');
+      await downloadBlobSafely(blob, filename);
+    } catch (e) {
+      console.error('Failed to download single xlsx:', e);
     }
   };
 
@@ -167,18 +174,9 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
         }
       );
 
-      const url = URL.createObjectURL(exportResult.blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = exportResult.filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await downloadBlobSafely(exportResult.blob, exportResult.filename);
 
       confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
-      setToastMessage(`பதிவிறக்கப்பட்டது: ${exportResult.filename}`);
-      setTimeout(() => setToastMessage(null), 4000);
     } catch (err: any) {
       console.error('Batch ZIP export error:', err);
       alert('ZIP export failed.');
@@ -189,18 +187,8 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="bg-[#0A0B0E] border border-[#00FF66] text-[#00FF66] p-3 text-xs font-mono font-bold flex items-center justify-between shadow-xl">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-[#00FF66]" />
-            <span>{toastMessage}</span>
-          </div>
-          <button onClick={() => setToastMessage(null)} className="text-gray-400 hover:text-white">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      {/* Persistent Saved Output File Locator Banner */}
+      <SavedFileBanner />
 
       {/* Hidden Multi-file input */}
       <input
@@ -241,7 +229,14 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
               <button
                 id="btn-start-batch"
                 disabled={queuedCount === 0 && failedCount === 0}
-                onClick={() => onStartBatch({ concurrency: 2, defaultEncoding: 'AUTO_DETECT' })}
+                onClick={() =>
+                  onStartBatch({
+                    concurrency: 2,
+                    defaultEncoding: 'AUTO_DETECT',
+                    defaultUserHint: '',
+                    autoStartOnDrop: false
+                  })
+                }
                 className={`px-5 py-2 text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
                   queuedCount === 0 && failedCount === 0
                     ? 'bg-white/10 text-gray-500 cursor-not-allowed'
@@ -249,7 +244,7 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
                 }`}
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
-                <span>செயலாக்குக ({queuedCount})</span>
+                <span>செயலாக்குக ({queuedCount + failedCount})</span>
               </button>
             )}
 
@@ -360,9 +355,17 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
                       id={`btn-download-item-${idx}`}
                       onClick={() => handleDownloadSingleDocx(item)}
                       className="bg-[#00FF66]/20 hover:bg-[#00FF66] text-[#00FF66] hover:text-black p-1.5 border border-[#00FF66]/40 transition-colors cursor-pointer"
-                      title="Download DOCX"
+                      title="Download DOCX (TAU-Marutham)"
                     >
                       <Download className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      id={`btn-download-item-xlsx-${idx}`}
+                      onClick={() => handleDownloadSingleXlsx(item)}
+                      className="bg-emerald-500/20 hover:bg-emerald-400 text-emerald-300 hover:text-black p-1.5 border border-emerald-400/40 transition-colors cursor-pointer"
+                      title="Download Excel (.xlsx)"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => onInspectDocument(item.result!)}

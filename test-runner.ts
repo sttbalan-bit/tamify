@@ -12,6 +12,9 @@ import {
 } from './src/lib/openTamilEngine';
 import { normalizeTamilScript, enrichWordTokens, GOV_LEGAL_LEXICON, extractTamilDocumentStructureAndMetadata } from './src/lib/tamilMorphology';
 import { SAMPLE_DOCUMENTS } from './src/lib/sampleDocuments';
+import { jsPDF } from 'jspdf';
+import { extractPdfFromBytes } from './src/lib/pdfExtractor';
+import { runTamifyOcrEnsemble } from './src/lib/clientOcrEngine';
 
 interface TestCaseResult {
   name: string;
@@ -443,6 +446,735 @@ const disagreement = compareOcrCandidates(secondOcrFixture, independentFixture);
 assert(disagreement.wordDisagreementCount === 1 && disagreement.numericDateDisagreementCount === 1 && disagreement.boundingBoxOverlap === null, 'Second OCR fixture reports numeric disagreement without fusion');
 const unavailable = unavailableSecondOcr('fixture unavailable');
 assert(!unavailable.available && unavailable.source === 'TESSERACT' && unavailable.words.length === 0, 'Second OCR adapter failure is structured and non-fatal');
+// -------------------------------------------------------------
+// 11. P0 FIXES: TAMIL NUMERALS, BAMINI, XLSX, DOCX XML & REPLY LETTER TESTS
+// -------------------------------------------------------------
+console.log('\n[TEST GROUP 11]: XLSX Export, Return Letter, DOCX XML & Tamil Fixes');
+
+import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
+import { generateTamilXlsxArrayBuffer, extractSpreadsheetTables } from './src/lib/excelGenerator';
+import { extractLetterBrief, buildOfflineReturnLetterDraft } from './src/lib/replyLetterGenerator';
+import { generateTamilDocxBlob } from './src/lib/docxGenerator';
+import { runDeterministicOfflineOcr } from './src/lib/clientOcrEngine';
+
+// Exact Tamil numeral decode check (no more '2100024')
+assert(
+  parseTamilNumerals('௨௲௨௰௪ ஆம் ஆண்டு') === '2024 ஆம் ஆண்டு' && parseTamilNumerals('௨௲௨௪') === '2024',
+  'parseTamilNumerals accurately decodes traditional Tamil additive numerals to 2024',
+  `Got: ${parseTamilNumerals('௨௲௨௰௪ ஆம் ஆண்டு')}`
+);
+
+// BAMINI 'iw' -> 'ழை' check
+assert(
+  convertLegacyToUnicode('kiw', 'BAMINI') === 'மழை',
+  'BAMINI "kiw" converts accurately to "மழை" (not மறை)',
+  `Got: ${convertLegacyToUnicode('kiw', 'BAMINI')}`
+);
+
+// XLSX generation & roundtrip read verification
+const sampleLetterText = `தமிழ்நாடு அரசு\nஅனுப்புநர்\nமாவட்ட ஆட்சியர், சென்னை.\nபெறுநர்\nவருவாய்த்துறை செயலாளர்\nஅரசாணை (நிலை) எண்: 142\nநாள்: 25-11-2026\nபொருள்: நில அளவை அறிக்கை அனுப்புதல்\nபார்வை: கடிதம் எண் 88/2026\nவ.எண் | பெயர் | தொகை\n1 | கந்தன் | 1500\n2 | முருகன் | 2500`;
+const parsedDoc = runDeterministicOfflineOcr(sampleLetterText, 'UNICODE', 'Test Letter');
+const extractedTbls = extractSpreadsheetTables(parsedDoc);
+assert(
+  extractedTbls.length >= 1 && extractedTbls[0].rows.length === 2,
+  'extractSpreadsheetTables parses structured Tamil rows cleanly',
+  `Tables: ${extractedTbls.length}`
+);
+
+const xlsxBuf = generateTamilXlsxArrayBuffer(parsedDoc);
+const wbRead = XLSX.read(xlsxBuf, { type: 'array' });
+const firstSheet = wbRead.Sheets[wbRead.SheetNames[0]];
+const sheetRows = XLSX.utils.sheet_to_json<any[]>(firstSheet, { header: 1 });
+const noBlankRows = sheetRows.every((r) => r.some((c) => String(c ?? '').trim() !== ''));
+assert(
+  wbRead.SheetNames.length === 1 &&
+    noBlankRows &&
+    sheetRows[0]?.[0] === 'வ.எண்' &&
+    sheetRows[1]?.[1] === 'கந்தன்' &&
+    sheetRows[1]?.[2] === 1500,
+  'Generated .xlsx workbook consolidates into single sheet with single header, zero blank rows, and numeric Tamil cells',
+  `Sheets: ${wbRead.SheetNames.join(', ')}, rows=${sheetRows.length}`
+);
+
+// Return Letter extraction & draft check
+const letterBrief = extractLetterBrief(parsedDoc);
+assert(
+  letterBrief.originalSender.includes('மாவட்ட ஆட்சியர்') && letterBrief.subject.includes('நில அளவை'),
+  'extractLetterBrief captures original sender and subject (பொருள்)',
+  `Sender: ${letterBrief.originalSender}`
+);
+const replyDraft = buildOfflineReturnLetterDraft(parsedDoc, {
+  stance: 'APPROVE',
+  language: 'TAMIL',
+  replyFromDesignation: 'துணைச் செயலாளர்'
+}, letterBrief);
+assert(
+  replyDraft.bodyText.includes('பதில் கடிதம்') && replyDraft.bodyText.includes(letterBrief.originalSender) && replyDraft.bodyText.includes('ஒப்புதல்'),
+  'buildOfflineReturnLetterDraft generates formal Tamil reply addressing original sender & stance'
+);
+
+// Verify DOCX XML styling & table borders (async IIFE before summary)
+await (async () => {
+  const docxBlob = await generateTamilDocxBlob(parsedDoc, {
+    documentTitle: 'Test Tamil Export',
+    fontSize: 12,
+    fontFamily: 'TAU-Marutham',
+    includeHeaderLetterhead: true,
+    includeDocumentMetadata: true,
+    tableBorderColor: '334155',
+    lineSpacing: 1.2,
+    pageOrientation: 'landscape',
+    includePronunciationAppendix: false,
+    includeConfidenceSummary: false
+  });
+  const ab = await docxBlob.arrayBuffer();
+  const docxZip = await JSZip.loadAsync(ab);
+  const docXml = await docxZip.file('word/document.xml')?.async('string') || '';
+  const stylesXml = await docxZip.file('word/styles.xml')?.async('string') || '';
+  assert(
+    docXml.includes('TAU-Marutham') && stylesXml.includes('TAU-Marutham'),
+    'Generated .docx declares TAU-Marutham in document.xml & styles.xml'
+  );
+  assert(
+    docXml.includes('334155') && docXml.includes('landscape'),
+    'Generated .docx applies custom table borders (334155) and landscape page orientation'
+  );
+
+  // Offline Digital PDF text & multi-column table extraction test (No API key needed)
+  const samplePdf = new jsPDF();
+  samplePdf.text('TAMIL NADU REVENUE REPORT', 15, 20);
+  samplePdf.text('SNo', 15, 40);
+  samplePdf.text('Officer Name', 60, 40);
+  samplePdf.text('Allocation', 140, 40);
+  samplePdf.text('1', 15, 50);
+  samplePdf.text('Thiru Senthil', 60, 50);
+  samplePdf.text('4500', 140, 50);
+  samplePdf.text('2', 15, 60);
+  samplePdf.text('Tmt Kavitha', 60, 60);
+  samplePdf.text('6200', 140, 60);
+
+  const pdfBytes = new Uint8Array(samplePdf.output('arraybuffer'));
+  const pdfExtracted = await extractPdfFromBytes(pdfBytes, { renderScannedPages: false });
+  assert(
+    pdfExtracted.pageCount === 1 &&
+      !pdfExtracted.isScannedImagePdf &&
+      pdfExtracted.extractedText.includes('TAMIL NADU REVENUE REPORT'),
+    'extractPdfFromBytes extracts digital PDF text offline without API key',
+    `Pages=${pdfExtracted.pageCount}, scanned=${pdfExtracted.isScannedImagePdf}`
+  );
+  assert(
+    pdfExtracted.tables.length >= 1 &&
+      pdfExtracted.tables[0].headers.includes('Officer Name') &&
+      pdfExtracted.tables[0].rows.length >= 2,
+    'extractPdfFromBytes reconstructs wide-gap multi-column PDF table offline',
+    `Tables=${pdfExtracted.tables.length}, rows=${pdfExtracted.tables[0]?.rows.length}`
+  );
+
+  const pdfBase64 = Buffer.from(pdfBytes).toString('base64');
+  const ensemblePdfRes = await runTamifyOcrEnsemble({
+    imageBase64: `data:application/pdf;base64,${pdfBase64}`,
+    mimeType: 'application/pdf',
+    requestedEncoding: 'AUTO_DETECT',
+    userHint: 'revenue-report.pdf'
+  });
+  assert(
+    ensemblePdfRes.tables && ensemblePdfRes.tables.length >= 1 && ensemblePdfRes.lines.length >= 3,
+    'runTamifyOcrEnsemble converts digital PDF offline and preserves table for DOCX/XLSX',
+    `Lines=${ensemblePdfRes.lines.length}, tables=${ensemblePdfRes.tables?.length || 0}`
+  );
+
+  // Scanned / Blank PDF detection test
+  const blankPdf = new jsPDF();
+  const blankBytes = new Uint8Array(blankPdf.output('arraybuffer'));
+  const blankRes = await extractPdfFromBytes(blankBytes, { renderScannedPages: false });
+  assert(
+    blankRes.isScannedImagePdf === true,
+    'extractPdfFromBytes flags image-only/blank PDF as isScannedImagePdf=true'
+  );
+
+  // TEST GROUP 12: Legacy Bamini உ/ஊ, Grantha க்ஷ/ஸ்ரீ, Hybrid Artifact Repair, Spatial PDF Sorting & Clean DOCX
+  const baminiExtended = convertLegacyToUnicode('cldbahf jkpœ; \\fh `p [h ]h n\\fs;', 'BAMINI');
+  assert(
+    baminiExtended.includes('உடனடியாக') &&
+      baminiExtended.includes('தமிழ்') &&
+      baminiExtended.includes('க்ஷா') &&
+      baminiExtended.includes('ஹி') &&
+      baminiExtended.includes('ஜா') &&
+      baminiExtended.includes('ஸா') &&
+      baminiExtended.includes('க்ஷௌ'),
+    'Bamini converter accurately decodes உ (cldbahf -> உடனடியாக), ழ் (œ; -> ழ்), and Grantha (க்ஷ, ஜ, ஸ, ஹ)',
+    `Got: ${baminiExtended}`
+  );
+
+  const mixedCorrupted =
+    'Page 1 Table 1\n****\nஅவசரÝ/தகவனÝ\nகடÆß ஆz…யß ேடèஷå,சென்னை.அடுத்த வரி ந.க.எண்.123 4,500';
+  const cleanedMixed = normalizeTamilScript(mixedCorrupted).normalized;
+  assert(
+    cleanedMixed.includes('அவசரம்/தனிகவனம்') &&
+      cleanedMixed.includes('கடலூர்') &&
+      cleanedMixed.includes('ஆசிரியர்') &&
+      cleanedMixed.includes('டேனிஷ்மிஷன்') &&
+      !cleanedMixed.includes('Page 1 Table 1') &&
+      !cleanedMixed.includes('****') &&
+      cleanedMixed.includes('டேனிஷ்மிஷன், சென்னை. அடுத்த') &&
+      cleanedMixed.includes('ந.க.எண். 123') &&
+      cleanedMixed.includes('4,500'),
+    'normalizeTamilScript repairs hybrid legacy artifacts, strips debug labels, and fixes comma/period spacing',
+    `Got: ${cleanedMixed}`
+  );
+
+  // Out-of-order PDF stream spatial sorting + wrapped continuation table row test
+  const scrambledPdf = new jsPDF();
+  // Write bottom signature FIRST in stream order, top header LAST in stream order
+  scrambledPdf.text('District Educational Officer', 130, 140);
+  scrambledPdf.text('1', 15, 70);
+  scrambledPdf.text('Govt High School', 55, 70);
+  scrambledPdf.text('Cuddalore East Wing', 55, 76); // Wrapped single-cell continuation inside column 2
+  scrambledPdf.text('Approved', 145, 70);
+  scrambledPdf.text('S.No', 15, 60);
+  scrambledPdf.text('School Name', 55, 60);
+  scrambledPdf.text('Status', 145, 60);
+  scrambledPdf.text('URGENT REMINDER HEADER', 15, 20);
+
+  const scrambledBytes = new Uint8Array(scrambledPdf.output('arraybuffer'));
+  const spatialPdfRes = await extractPdfFromBytes(scrambledBytes, { renderScannedPages: false });
+  const textOrderOk =
+    spatialPdfRes.extractedText.indexOf('URGENT REMINDER HEADER') <
+      spatialPdfRes.extractedText.indexOf('District Educational Officer') &&
+    spatialPdfRes.tables.length === 1 &&
+    spatialPdfRes.tables[0].rows.length === 1 &&
+    spatialPdfRes.tables[0].rows[0][1].includes('Govt High School') &&
+    spatialPdfRes.tables[0].rows[0][1].includes('Cuddalore East Wing');
+  assert(
+    textOrderOk,
+    'extractPdfFromBytes sorts out-of-order PDF streams top-to-bottom and merges wrapped table cells without splitting',
+    `Tables=${spatialPdfRes.tables.length}, row1=${JSON.stringify(spatialPdfRes.tables[0]?.rows[0])}`
+  );
+
+  const scrambledBase64 = Buffer.from(scrambledBytes).toString('base64');
+  const scrambledOcr = await runTamifyOcrEnsemble({
+    imageBase64: `data:application/pdf;base64,${scrambledBase64}`,
+    mimeType: 'application/pdf',
+    requestedEncoding: 'AUTO_DETECT',
+    userHint: 'cake-reminder-sample.pdf'
+  });
+  const docxSpatialBlob = await generateTamilDocxBlob(scrambledOcr, {
+    documentTitle: 'Spatial PDF Test',
+    fontSize: 12,
+    fontFamily: 'TAU-Marutham',
+    includeHeaderLetterhead: false,
+    includeDocumentMetadata: false,
+    tableBorderColor: '334155',
+    lineSpacing: 1.15,
+    pageOrientation: 'portrait',
+    includePronunciationAppendix: false,
+    includeConfidenceSummary: false
+  });
+  const spatialZip = await JSZip.loadAsync(await docxSpatialBlob.arrayBuffer());
+  const spatialDocXml = (await spatialZip.file('word/document.xml')?.async('string')) || '';
+  assert(
+    !spatialDocXml.includes('Page 1 Table 1') &&
+      (spatialDocXml.match(/<w:tbl>/g) || []).length === 1,
+    'DOCX generator strips Page X Table Y debug strings and emits exactly 1 cohesive table without duplication',
+    `Tables in XML=${(spatialDocXml.match(/<w:tbl>/g) || []).length}`
+  );
+
+  // TEST GROUP 13: Real CAKE_UC_REMINDER_LETTER Output Regression (0x78-0xEA Ligatures + Domain Spell + Word Boundaries + Return Letter)
+  const realCakeRawSample = [
+    '//அவசரம் /த\u0081கவனம்//',
+    'ந.க.எ\u00D9.9138 /அ5 / 2025 | மாவ\u00D8ட\u00D4 க\u00E0\u008A அ\u00B3வலகம்',
+    'நா\u00E3. 25 .11.2026 | (இடை\u0080ைல) கடலூர்',
+    'பொ\u00B1\u00E3: க\u00E0\u008A மாவ\u00D8டம் - 2026 ஆம் ஆ\u00D9\u00A9 அர\u00A6 / அர\u00A6 \u0080\u007F\u00B0த\u008A பெ\u00B2\u00DD உயர் / மே\u00E0\u0080ைல\u00DC ப\u00E3\u0088க\u0088\u00E0 01-ஆம் வ\u00A4\u00DC\u00AE \u00AFத\u00E0 12 ஆம் வ\u00A4\u00DC\u00AE வைர க\u00E0\u008A ப\u0084\u00B3\u00DD அனை\u00DA\u00AB மாணா\u00D4கர்க\u00B4\u00D4\u00A4\u00DD \u00A4ழ\u00DBைதக\u00E3 \u007Fன \u008Aழா\u008Aைன \u00AF\u00E5\u0081\u00D8\u00A9கே\u00D4 (CAKE) வழ\u00D5க\u00DCப\u00D8ட\u00AB – பயன்பா\u00D8\u00A9\u00D6 சான்\u0086த\u00E2 அ\u00AD\u00DCப\u00D4 கோ\u0085ய\u00AB – தொடர்பாக.',
+    'பார்வை : 1. ந.க.எ\u00D9.13503/அ6/2026நா\u00E3.17.11.2026 ம\u00E4\u00B2\u00DD 23.11.2026 கடலூர் மாவ\u00D8ட \u00AFதன்மை\u00D4 க\u00E0\u008A அ\u00B3வல\u0085\u00E5 செய\u00E0\u00AFைறக\u00E3',
+    '2. இ\u00E1வ\u00B3வலக க}த ந.க.எ\u00D9. 9138 / அ5 / 2026 நா\u00E3. 19.11.2026',
+    'ஆz\u0085யர்க\u00B4\u00D4\u00A4\u00DD ம\u00E4\u00B2\u00DD ஆz\u0085யர\u00E0லாத பயாளர்க\u00B4\u00D4\u00A4\u00DD 2026 ஆம் ஆ\u00D9\u00A9 \u00A4ழ\u00DBைதக\u00E3 \u007Fன \u008Aழா\u008Aைன \u00AF\u00E5\u0081\u00D8\u00A9 கே\u00D4 (CAKE) 13.11.2026 அன்\u00B2 வழ\u00D5க\u00DCப\u00D8ட\u00AB.',
+    'வழ\u00D5\u00A4மா\u00B2கோர\u00DCப\u00D8டைத\u00DA தொடர்\u00DB\u00AB இணை\u00DC\u0082\u00E0 கா\u00AA\u00DD 41 ப\u00E3\u0088\u00DA தைலைமயாz\u0085யர்க\u00E3 அ\u00DCப இயலாத \u0080ைல ஏ\u00E4ப\u00D8\u00A9\u00E3ள\u00AB.',
+    'வை\u00D4\u00A4மா\u00B2கே\u00D8\u00A9\u00D4 கொ\u00E3ள\u00DCப\u00A9xறார்க\u00E3. (ஒம்)/-அ.இ\u00E6மா\u0084\u00E0',
+    'மாவ\u00D8ட\u00D4 க\u00E0\u008A அ\u00B3வலர், (இடை\u0080ைல)கடலூர்.',
+    'நக\u00E0 : கடலூர் மாவ\u00D8ட \u00AFதன்மை\u00D4 க\u00E0\u008A அ\u00B3வலர் அவர்க\u00B4\u00D4\u00A4 தகவ\u00B3\u00D4காக ப\u00DBத\u00DC ப\u00DCப\u00A9xற\u00AB.',
+    '1. | அ.ம.உ.\u0080.ப\u00E3\u0088, லா\u00E0பே\u00D8ைட | 1. \u00AF\u00E6\u009D\u00DD உ.\u0080.ப\u00E3\u0088, கொ\u00E3\u00B4மே',
+    '2. அ.உ.\u0080.ப\u00E3\u0088, \u00B7\u00A9ெவ\u0088\u00D6சாவ} | 2. \u00AE\u0081த ஜான் உ.\u0080.ப\u00E3\u0088, வடலூர்',
+    '3. அ.உ.\u0080.ப\u00E3\u0088, மோ\u00C9\u00DF | 3. ஆர்.z. உ.\u0080.ப\u00E3\u0088, உடையார்\u00A4}',
+    '4. அ.மே.\u0080.ப\u00E3\u0088, \u00BE\u00D4கணாம்பா\u00D4கம் | 4. இராமx\u00B1\u0081ணா மே.\u0080.ப\u00E3\u0088, zதம்பரம்',
+    '5. அ.மே.\u0080.ப\u00E3\u0088, \u0095\u00DF\u00DAதனx\u0085 | 5. டே\u0081\u00E8 \u0083ஷ\u00E5 மே.\u0080.ப\u00E3\u0088, நெ\u00E0\u0087\u00D4\u00A4\u00DCபம்',
+    '10. அ.உ.\u0080.ப\u00E3\u0088, \u00A4\u00D9}யம\u00E0\u00C6\u00DF | 10. அ.மே.\u0080.ப\u00E3\u0088, ரெ\u00D8}\u00C3\u00DF',
+    '6. அ.உ.\u0080.ப\u00E3\u0088, \u00C1வாலை | 14. அ\u0085z பெ\u0085யா\u00D5\u00A4\u00DCபம்'
+  ].join('\n');
+
+  const cakeResult = await runTamifyOcrEnsemble({
+    rawText: realCakeRawSample,
+    requestedEncoding: 'AUTO_DETECT',
+    userHint: 'CAKE_UC_REMINDER_LETTER.pdf'
+  });
+  const cakeText = cakeResult.fullUnicodeText;
+  const cakeChecks = [
+    ['//அவசரம்/தனிகவனம்//', cakeText.includes('அவசரம்/தனிகவனம்')],
+    ['ந.க.எண். 9138', cakeText.includes('ந.க.எண். 9138')],
+    ['மாவட்டக் கல்வி அலுவலகம்', cakeText.includes('மாவட்டக் கல்வி அலுவலகம்')],
+    ['(இடைநிலை) கடலூர்', cakeText.includes('(இடைநிலை) கடலூர்')],
+    ['25.11.2026 date dot', cakeText.includes('25.11.2026')],
+    ['பொருள்: கல்வி மாவட்டம்', cakeText.includes('பொருள்: கல்வி மாவட்டம்')],
+    ['நிதியுதவி', cakeText.includes('நிதியுதவி')],
+    ['மேல்நிலைப் பள்ளிகளில்', cakeText.includes('மேல்நிலைப் பள்ளிகளில்')],
+    ['முன்னிட்டு', cakeText.includes('முன்னிட்டு')],
+    ['ஆசிரியர்கள் & பணியாளர்கள்', cakeText.includes('ஆசிரியர்களுக்கும்') && cakeText.includes('பணியாளர்களுக்கும்')],
+    ['பணிந்தனுப்பப்படுகிறது', cakeText.includes('பணிந்தனுப்பப்படுகிறது')],
+    ['(ஒம்)/- அ.இஸ்மாயில்', cakeText.includes('அ.இஸ்மாயில்')],
+    ['லால்பேட்டை & முஸ்லீம்', cakeText.includes('லால்பேட்டை') && cakeText.includes('முஸ்லீம்')],
+    ['கூடுவெளிச்சாவடி & புனித ஜான்', cakeText.includes('கூடுவெளிச்சாவடி') && cakeText.includes('புனித ஜான்')],
+    ['மோவூர் & ஆர்.சி.', cakeText.includes('மோவூர்') && cakeText.includes('ஆர்.சி.')],
+    ['தூக்கணாம்பாக்கம் & இராமகிருஷ்ணா', cakeText.includes('தூக்கணாம்பாக்கம்') && cakeText.includes('இராமகிருஷ்ணா')],
+    ['தீர்த்தனகிரி & டேனிஷ்மிஷன் & நெல்லிக்குப்பம்', cakeText.includes('தீர்த்தனகிரி') && cakeText.includes('டேனிஷ்மிஷன்') && cakeText.includes('நெல்லிக்குப்பம்')],
+    ['குண்டியமல்லூர் & ரெட்டியூர்', cakeText.includes('குண்டியமல்லூர்') && cakeText.includes('ரெட்டியூர்')],
+    ['பூவாலை & அரிசி பெரியாங்குப்பம்', cakeText.includes('பூவாலை') && cakeText.includes('அரிசி பெரியாங்குப்பம்')],
+    ['No leftover C1/Latin-1 ligatures', !/[\u007F-\u009F\u00A4-\u00EA]/.test(cakeText)]
+  ] as const;
+
+  const failedCake = cakeChecks.filter(([, ok]) => !ok).map(([label]) => label);
+  assert(
+    failedCake.length === 0,
+    'CAKE_UC_REMINDER_LETTER full reconstruction decodes all 0x78-0xEA glyphs, domain spelling, and word boundaries without remnants',
+    failedCake.length ? `Failed: ${failedCake.join(', ')} | Excerpt: ${cakeText.slice(0, 350)}` : undefined
+  );
+
+  // Verify English preservation + metadata extraction + XLSX + Return Letter on CAKE document
+  const cakeXlsxBuf = generateTamilXlsxArrayBuffer(cakeResult);
+  const cakeWb = XLSX.read(cakeXlsxBuf, { type: 'array' });
+  const cakeSheetStr = JSON.stringify(XLSX.utils.sheet_to_json(cakeWb.Sheets[cakeWb.SheetNames[0]], { header: 1 }));
+  assert(
+    cakeResult.detectedEncoding === 'UNICODE' &&
+      !cakeSheetStr.includes('எதா') &&
+      !cakeSheetStr.includes('நாநு') &&
+      !cakeSheetStr.includes('ஜபஜீதூ'),
+    'Metadata & Excel cells never misclassify hybrid Tamil Unicode cells as TSCII (no எதா/நாநு/ஜபஜீதூ)',
+    `OrderNo=${cakeResult.metadata.orderNumber}, Dept=${cakeResult.metadata.department}`
+  );
+
+  const cakeReply = buildOfflineReturnLetterDraft(cakeResult, {
+    stance: 'ACKNOWLEDGE_REVIEW',
+    language: 'TAMIL',
+    replyFromDesignation: 'தலைமையாசிரியர்'
+  });
+  const englishCheck = normalizeTamilScript('Original Sender & Official Reader (CAKE)').normalized;
+  assert(
+    !cakeReply.bodyText.includes('ழூசபையைடெ') &&
+      !cakeReply.bodyText.includes('|') &&
+      englishCheck.includes('Original Sender & Official Reader (CAKE)'),
+    'English labels ("Original Sender") are never corrupted as Bamini and Return Letter omits pipe clutter',
+    `English: ${englishCheck}`
+  );
+
+  // Two-column parallel annexure PDF spatial de-interleaving + justified prose rejection test
+  const annexPdf = new jsPDF();
+  // Top justified prose with wide random horizontal word gaps (should NOT become 6-column table)
+  annexPdf.text('This', 15, 20);
+  annexPdf.text('justified', 55, 20);
+  annexPdf.text('official', 100, 20);
+  annexPdf.text('letter', 145, 20);
+  annexPdf.text('paragraph', 22, 28);
+  annexPdf.text('has', 75, 28);
+  annexPdf.text('varying', 118, 28);
+  annexPdf.text('gaps.', 165, 28);
+  // Two independent vertical numbered lists side-by-side (Left vs Right)
+  annexPdf.text('1. Left School Alpha', 15, 50);
+  annexPdf.text('1. Right School One', 120, 50);
+  annexPdf.text('2. Left School Beta', 15, 58);
+  annexPdf.text('2. Right School Two', 120, 58);
+  annexPdf.text('3. Left School Gamma', 15, 66);
+  annexPdf.text('3. Right School Three', 120, 66);
+
+  const annexRes = await extractPdfFromBytes(new Uint8Array(annexPdf.output('arraybuffer')), {
+    renderScannedPages: false
+  });
+  const leftOrderOk =
+    annexRes.extractedText.indexOf('Left School Gamma') <
+    annexRes.extractedText.indexOf('Right School One');
+  assert(
+    leftOrderOk &&
+      !annexRes.extractedText.includes('| justified |') &&
+      annexRes.tables.length === 2 &&
+      annexRes.tables[0].rows.length === 3 &&
+      annexRes.tables[1].rows.length === 3,
+    'extractPdfFromBytes rejects justified-prose ghost tables and de-interleaves 2-column numbered annexures Left->Right',
+    `LeftBeforeRight=${leftOrderOk}, tables=${annexRes.tables.length}`
+  );
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 14: Gemini 3.8 Flash Live Discovery & Interactions API Parsing
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 14: Gemini Live Model Discovery & Interactions API ---');
+await (async () => {
+  const {
+    DEFAULT_GEMINI_MODELS,
+    parseGeminiModelListResponse,
+    extractJsonFromModelText,
+    extractTextFromInteractionsResponse,
+    callGeminiWithFallback
+  } = await import('./src/lib/geminiRestClient');
+
+  assert(
+    DEFAULT_GEMINI_MODELS[0] === 'gemini-3.8-flash' &&
+      !(DEFAULT_GEMINI_MODELS as readonly string[]).includes('gemini-2.0-flash'),
+    'DEFAULT_GEMINI_MODELS prioritizes gemini-3.8-flash and omits retired gemini-2.0-flash',
+    `Models=${DEFAULT_GEMINI_MODELS.join(',')}`
+  );
+
+  const discovered = parseGeminiModelListResponse({
+    models: [
+      { name: 'models/gemini-2.0-flash', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+      { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent', 'createInteraction'] },
+      { name: 'models/gemini-3.0-custom-no-gen', supportedGenerationMethods: ['countTokens'] }
+    ]
+  });
+
+  assert(
+    discovered[0] === 'gemini-3.8-flash' &&
+      discovered[1] === 'gemini-3.5-flash-lite' &&
+      discovered[2] === 'gemini-2.5-flash' &&
+      !discovered.includes('gemini-2.0-flash') &&
+      !discovered.includes('text-embedding-004') &&
+      !discovered.includes('gemini-3.0-custom-no-gen'),
+    'parseGeminiModelListResponse filters retired/non-text models and ranks gemini-3.8-flash first',
+    `Discovered=${discovered.join(',')}`
+  );
+
+  const fencedJson = extractJsonFromModelText(
+    '```json\n{"extractedText":"தமிழ்நாடு அரசு","detectedEncoding":"GEMINI_OCR"}\n```'
+  );
+  const proseWrappedJson = extractJsonFromModelText(
+    'Response below:\n{"title":"பதில் கடிதம்","bodyText":"அனுப்பப்படுகிறது."}\nEnd.'
+  );
+  const parsedFenced = JSON.parse(fencedJson);
+  const parsedWrapped = JSON.parse(proseWrappedJson);
+  assert(
+    parsedFenced.extractedText === 'தமிழ்நாடு அரசு' &&
+      parsedWrapped.title === 'பதில் கடிதம்',
+    'extractJsonFromModelText unwraps markdown code fences and outer wrapper prose cleanly',
+    `Fenced=${parsedFenced.extractedText}, Wrapped=${parsedWrapped.title}`
+  );
+
+  const outputsText = extractTextFromInteractionsResponse({
+    outputs: [
+      { type: 'thought', text: 'internal reasoning' },
+      { type: 'text', text: '{"extractedText":"ஆசிரியர்"}' }
+    ]
+  });
+  const stepsText = extractTextFromInteractionsResponse({
+    steps: [
+      { type: 'thought', text: 'skip' },
+      { type: 'model_output', text: '{"title":"Ok","bodyText":"நன்றி"}' }
+    ]
+  });
+  assert(
+    JSON.parse(outputsText).extractedText === 'ஆசிரியர்' &&
+      JSON.parse(stepsText).bodyText === 'நன்றி',
+    'extractTextFromInteractionsResponse skips thought items and reads outputs/steps cleanly',
+    `Outputs=${outputsText}, Steps=${stepsText}`
+  );
+
+  let missingKeyRejected = false;
+  try {
+    await callGeminiWithFallback({ apiKey: '   ', parts: [{ text: 'hello' }] });
+  } catch (err: any) {
+    missingKeyRejected = /Missing Gemini API Key/i.test(err?.message || '');
+  }
+  assert(
+    missingKeyRejected,
+    'callGeminiWithFallback rejects blank API key cleanly',
+    `Rejected=${missingKeyRejected}`
+  );
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 15: Saved File Locator, Safe Filenames & .xlsx MIME
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 15: Saved File Locator & Export Helpers ---');
+await (async () => {
+  const {
+    inferMimeType,
+    buildExportFilename,
+    downloadBlobSafely,
+    getLastSavedFileInfo,
+    subscribeLastSavedFile,
+    clearLastSavedFile
+  } = await import('./src/lib/androidBridge');
+
+  const xlsxMime = inferMimeType('School_List_Tables.xlsx');
+  const csvMime = inferMimeType('Data.csv');
+  assert(
+    xlsxMime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' &&
+      csvMime.startsWith('text/csv'),
+    'inferMimeType recognizes .xlsx and .csv spreadsheet MIME types accurately',
+    `xlsx=${xlsxMime}, csv=${csvMime}`
+  );
+
+  const longTamil = 'குழந்தைகள் தின விழாவிற்கான கேக் பயன்பாட்டுச் சான்று வழங்கப்பட வேண்டிய பள்ளிகள் (2026)';
+  const builtName = buildExportFilename(longTamil, '_TAU_Marutham.docx', 24);
+  const stem = builtName.replace('_TAU_Marutham.docx', '');
+  assert(
+    builtName.endsWith('_TAU_Marutham.docx') &&
+      !stem.includes('__') &&
+      !/[\u0BBE-\u0BCD\u0BD7]$/.test(stem) &&
+      !/[\\/:*?"<>|()\s]/.test(builtName),
+    'buildExportFilename cleans punctuation/spaces without orphaned Tamil vowel signs or double underscores',
+    `Built=${builtName}`
+  );
+
+  let notifyCount = 0;
+  const unsub = subscribeLastSavedFile(() => {
+    notifyCount++;
+  });
+  const savedInfo = await downloadBlobSafely(
+    new Blob(['தமிழ்'], { type: 'text/plain;charset=utf-8' }),
+    'Sample_Return_Letter.txt'
+  );
+  const current = getLastSavedFileInfo();
+  const matched =
+    savedInfo.fileName === 'Sample_Return_Letter.txt' &&
+    current?.fileName === 'Sample_Return_Letter.txt' &&
+    notifyCount === 1;
+  clearLastSavedFile();
+  const cleared = getLastSavedFileInfo() === null && notifyCount === 2;
+  unsub();
+
+  assert(
+    matched && cleared,
+    'downloadBlobSafely tracks last saved file location and notifies UI subscribers',
+    `matched=${matched}, cleared=${cleared}, notifyCount=${notifyCount}`
+  );
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 16: Consolidated Single-Sheet Excel, Wide 12-Col PDF & English Anti-Bamini
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 16: Consolidated Excel, 12-Column Staff PDF & English Guard ---');
+await (async () => {
+  const englishCells = [
+    'S.No Staff_NAME',
+    'School_Name',
+    'CHENGALPATTU',
+    'TIRUVANNAMALAI',
+    '25-Jun-1968 Male Grounds',
+    '21-Oct-1982 Female TNPSC',
+    '01-Nov-99',
+    'Compassionate',
+    'DEO Elementary CHEYYAR (DEE) I',
+    'Kaliyampoondi',
+    'Senthil',
+    'Anand',
+    'Laptop'
+  ];
+  const badDetected = englishCells.filter((s) => detectEncoding(s).detectedEncoding !== 'UNICODE');
+  const normPersonnel = normalizeTamilScript('இணை இயக்குநர் (பணியாளர் தாகுதி)').normalized;
+  assert(
+    badDetected.length === 0 &&
+      detectEncoding('jkpo;ehL murpd; rpwg;G mwpf;if').detectedEncoding === 'BAMINI' &&
+      normPersonnel.includes('பணியாளர் தொகுதி'),
+    'detectEncoding never misclassifies English table headers/dates/villages as BAMINI while preserving genuine BAMINI & தொகுதி repair',
+    `Bad=${badDetected.join(', ')}, Personnel=${normPersonnel}`
+  );
+
+  // Build realistic 2-page 12-column landscape staff PDF (repeating headers, wrapped bottom-aligned cells, split Districts, empty UDISE/TNPSC cols, footer)
+  const widePdf = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  widePdf.setFontSize(11);
+  widePdf.text('LIST OF JUNIOR ASSISTANTS', 360, 28);
+
+  const drawHeader = (topY: number) => {
+    widePdf.setFontSize(7.5);
+    widePdf.text('Mode of', 575, topY);
+    widePdf.text('If TNPSC ,', 642, topY);
+    widePdf.text('Date of', 762, topY + 9);
+
+    const yMain = topY + 19;
+    widePdf.text('S.No', 16, yMain);
+    widePdf.text('Staff_NAME', 46, yMain);
+    widePdf.text('School_Name', 142, yMain);
+    widePdf.text('District', 288, yMain);
+    widePdf.text('UDISE_Code', 358, yMain);
+    widePdf.text('Staff_ID', 425, yMain);
+    widePdf.text('Date_of_Birth', 475, yMain);
+    widePdf.text('Gender', 536, yMain);
+    widePdf.text('Appointment in', 575, yMain);
+    widePdf.text('Selection Year', 642, yMain);
+    widePdf.text('Rank', 716, yMain);
+    widePdf.text('Appointe in', 762, yMain);
+
+    const ySub = topY + 29;
+    widePdf.text('Junior Assistant', 575, ySub);
+    widePdf.text('Number', 716, ySub);
+    widePdf.text('Service', 762, ySub);
+  };
+
+  drawHeader(42);
+  widePdf.setFontSize(7.5);
+  // Row 1 (bottom-aligned Compassionate above Grounds)
+  widePdf.text('Compassionate', 575, 84);
+  widePdf.text('1', 20, 94);
+  widePdf.text('SASIKUMAR M', 46, 94);
+  widePdf.text('GHS AROTTUPARAI', 142, 94);
+  widePdf.text('THE NILGIRIS', 288, 94);
+  widePdf.text('33110400926', 358, 94);
+  widePdf.text('30642259', 425, 94);
+  widePdf.text('4-Jan-1975', 475, 94);
+  widePdf.text('Male', 536, 94);
+  widePdf.text('Grounds', 575, 94);
+  widePdf.text('21-May-84', 762, 94);
+
+  // Row 2 (3-line School_Name + blank UDISE_Code + Compassionate above)
+  widePdf.text('PERUNTHALAIVAR KAMARAJAR', 142, 112);
+  widePdf.text('GOVERNMENT HIGHER', 142, 122);
+  widePdf.text('SECONDARY SCHOOL,', 142, 132);
+  widePdf.text('Compassionate', 575, 132);
+  widePdf.text('2', 20, 142);
+  widePdf.text('CHANDER MUKESH M', 46, 142);
+  widePdf.text('THERIKUDIYIRUPPU', 142, 142);
+  widePdf.text('THOOTHUKKUDI', 288, 142);
+  widePdf.text('10380397', 425, 142);
+  widePdf.text('24-Oct-1992', 475, 142);
+  widePdf.text('Male', 536, 142);
+  widePdf.text('Grounds', 575, 142);
+  widePdf.text('08-Mar-89', 762, 142);
+
+  // Row 3 (District TIRUVANNAMALAI wrapped as TIRUVANNAMALA / I)
+  widePdf.text('TIRUVANNAMALA', 288, 160);
+  widePdf.text('Compassionate', 575, 160);
+  widePdf.text('16', 20, 170);
+  widePdf.text('JAYANTHI N', 46, 170);
+  widePdf.text('GHSS VEDANATHAM', 142, 170);
+  widePdf.text('I', 288, 170);
+  widePdf.text('33061307601', 358, 170);
+  widePdf.text('11089731', 425, 170);
+  widePdf.text('5-Jun-1973', 475, 170);
+  widePdf.text('Female', 536, 170);
+  widePdf.text('Grounds', 575, 170);
+  widePdf.text('29-Aug-90', 762, 170);
+
+  // Page 2: repeated headers + RAMANATHAPURAM wrap + TNPSC cols + final rows 5528 & 5529 + footer
+  widePdf.addPage('a4', 'landscape');
+  drawHeader(32);
+  widePdf.setFontSize(7.5);
+  widePdf.text('RAMANATHAPUR', 288, 76);
+  widePdf.text('Employment', 575, 76);
+  widePdf.text('14', 20, 86);
+  widePdf.text('REVATHI K', 46, 86);
+  widePdf.text('GHSS RETTAIYURANI', 142, 86);
+  widePdf.text('AM', 288, 86);
+  widePdf.text('33271105102', 358, 86);
+  widePdf.text('20850375', 425, 86);
+  widePdf.text('9-Apr-1983', 475, 86);
+  widePdf.text('Female', 536, 86);
+  widePdf.text('Seniority', 575, 86);
+  widePdf.text('2013', 655, 86);
+  widePdf.text('120', 720, 86);
+  widePdf.text('24-Oct-89', 762, 86);
+
+  widePdf.text('Compassionate', 575, 104);
+  widePdf.text('5528', 20, 114);
+  widePdf.text('NITHIYANANDAM J', 46, 114);
+  widePdf.text('CEO, TIRUVALLUR', 142, 114);
+  widePdf.text('TIRUVALLUR', 288, 114);
+  widePdf.text('20834352', 425, 114);
+  widePdf.text('23-Jun-1984', 475, 114);
+  widePdf.text('Male', 536, 114);
+  widePdf.text('Grounds', 575, 114);
+  widePdf.text('30-Jul-26', 762, 114);
+
+  widePdf.text('Compassionate', 575, 132);
+  widePdf.text('5529', 20, 142);
+  widePdf.text('BALAMURUGAN K', 46, 142);
+  widePdf.text('DEO Secondary THANJAVUR', 142, 142);
+  widePdf.text('THANJAVUR', 288, 142);
+  widePdf.text('30834175', 425, 142);
+  widePdf.text('16-Jun-1977', 475, 142);
+  widePdf.text('Male', 536, 142);
+  widePdf.text('Grounds', 575, 142);
+
+  const wideBytes = new Uint8Array(widePdf.output('arraybuffer'));
+  const wideExtracted = await extractPdfFromBytes(wideBytes, { renderScannedPages: false });
+  const wideBase64 = Buffer.from(wideBytes).toString('base64');
+  const wideOcr = await runTamifyOcrEnsemble({
+    imageBase64: `data:application/pdf;base64,${wideBase64}`,
+    mimeType: 'application/pdf',
+    userHint: 'LIST OF JUNIOR ASSISTANTS.pdf',
+    requestedEncoding: 'AUTO_DETECT'
+  });
+
+  const tbl0 = wideOcr.tables?.[0];
+  const wideXlsxBuf = generateTamilXlsxArrayBuffer(wideOcr);
+  const wideWb = XLSX.read(wideXlsxBuf, { type: 'array' });
+  const wideSheetRows = XLSX.utils.sheet_to_json<any[]>(wideWb.Sheets[wideWb.SheetNames[0]], { header: 1 });
+  const hasAnyBlankRow = wideSheetRows.some((r) => r.every((c) => String(c ?? '').trim() === ''));
+  const wideSheetJson = JSON.stringify(wideSheetRows);
+
+  assert(
+    wideExtracted.tables.length === 1 &&
+      tbl0 !== undefined &&
+      tbl0.headers.length === 12 &&
+      tbl0.rows.length === 6 &&
+      tbl0.rows[0][8] === 'Compassionate Grounds' &&
+      tbl0.rows[1][2].includes('PERUNTHALAIVAR KAMARAJAR GOVERNMENT HIGHER SECONDARY SCHOOL, THERIKUDIYIRUPPU') &&
+      tbl0.rows[2][3] === 'TIRUVANNAMALAI' &&
+      tbl0.rows[3][3] === 'RAMANATHAPURAM' &&
+      tbl0.rows[3][8] === 'Employment Seniority' &&
+      tbl0.rows[4][8] === 'Compassionate Grounds' &&
+      tbl0.rows[5][8] === 'Compassionate Grounds' &&
+      wideWb.SheetNames.length === 1 &&
+      wideSheetRows.length === 7 &&
+      !hasAnyBlankRow &&
+      !wideSheetJson.includes('சு.ழே') &&
+      !wideSheetJson.includes('ஊழஅிய'),
+    '12-column multi-page PDF merges cross-page tables, reconstructs wrapped cells cleanly, preserves English, and exports 1 single-header XLSX sheet with zero blank rows',
+    `tables=${wideExtracted.tables.length}, cols=${tbl0?.headers.length}, rows=${tbl0?.rows.length}, sheets=${wideWb.SheetNames.length}, xlsxRows=${wideSheetRows.length}, row3=${JSON.stringify(tbl0?.rows[2])}, row6=${JSON.stringify(tbl0?.rows[5])}`
+  );
+
+  // Verify partitioned tables + blank rows + repeated/data-row headers consolidate into 1 single sheet
+  const partitionedResult = {
+    ...wideOcr,
+    tables: [
+      {
+        id: 't1',
+        caption: 'LIST OF JUNIOR ASSISTANTS',
+        headers: ['S.No', 'Staff_NAME', 'District', ''],
+        rows: [
+          ['1', 'SASIKUMAR M', 'THE NILGIRIS', ''],
+          ['', '', '', '']
+        ]
+      },
+      {
+        id: 't2',
+        headers: ['S.No', 'Staff_NAME', 'District'],
+        rows: [
+          ['2', 'MANOOJ S', 'CHENNAI'],
+          ['   ', ' ', '']
+        ]
+      },
+      {
+        id: 't3',
+        headers: ['91', 'ARIVANANDAM S', 'CHENGALPATTU'],
+        rows: [['92', 'GANDHIMATHI G', 'KRISHNAGIRI']]
+      }
+    ]
+  };
+  const partWb = XLSX.read(generateTamilXlsxArrayBuffer(partitionedResult), { type: 'array' });
+  const partRows = XLSX.utils.sheet_to_json<any[]>(partWb.Sheets[partWb.SheetNames[0]], { header: 1 });
+  const partNoBlanks = partRows.every((r) => r.some((c) => String(c ?? '').trim() !== ''));
+  assert(
+    partWb.SheetNames.length === 1 &&
+      partRows.length === 5 &&
+      partNoBlanks &&
+      partRows[0].length === 3 &&
+      partRows[3][0] === 91 &&
+      partRows[4][0] === 92,
+    'Multi-partition tables consolidate onto 1 sheet with single header, recover data-row headers, prune empty cols, and delete all blank rows',
+    `sheets=${partWb.SheetNames.length}, rows=${partRows.length}, partRows=${JSON.stringify(partRows)}`
+  );
+})();
+
 // -------------------------------------------------------------
 // SUMMARY
 // -------------------------------------------------------------

@@ -2,6 +2,7 @@
  * Bundles all standalone Python offline files into a single downloadable .zip archive.
  */
 import JSZip from 'jszip';
+import { downloadBlobSafely } from './androidBridge';
 
 export async function downloadPythonOfflineSuiteZip(): Promise<void> {
   const zip = new JSZip();
@@ -439,12 +440,5 @@ pyinstaller>=6.0.0
   zip.file("README.md", readmeMd);
 
   const blob = await zip.generateAsync({ type: "blob" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "Tamil_Offline_Python_OCR_Suite.zip";
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  await downloadBlobSafely(blob, "Tamil_Offline_Python_OCR_Suite.zip");
 }

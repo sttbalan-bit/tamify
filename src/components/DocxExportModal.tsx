@@ -14,6 +14,8 @@ import {
 import confetti from 'canvas-confetti';
 import { OCRProcessResult, DocxExportConfig } from '../types';
 import { generateTamilDocxBlob } from '../lib/docxGenerator';
+import { downloadBlobSafely, buildExportFilename } from '../lib/androidBridge';
+import { SavedFileBanner } from './SavedFileBanner';
 
 interface DocxExportModalProps {
   isOpen: boolean;
@@ -51,17 +53,8 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
     try {
       setIsExporting(true);
       const blob = await generateTamilDocxBlob(result, config);
-
-      // Create download link
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      const filename = `${config.documentTitle.replace(/[/\\?%*:|"<>]/g, '_') || 'Tamil_Document'}.docx`;
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const filename = buildExportFilename(config.documentTitle || 'Tamil_Document', '.docx');
+      await downloadBlobSafely(blob, filename);
 
       // Fire celebratory confetti
       confetti({
@@ -80,17 +73,11 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
   };
 
   // Download Plain Text
-  const handleDownloadTxt = () => {
+  const handleDownloadTxt = async () => {
     const textContent = result.lines.map((l) => l.tamilText).join('\n');
     const blob = new Blob([textContent], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${config.documentTitle || 'tamil_document'}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const filename = buildExportFilename(config.documentTitle || 'tamil_document', '.txt');
+    await downloadBlobSafely(blob, filename);
   };
 
   return (
@@ -122,6 +109,7 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
 
         {/* Modal Body: Settings & Preview */}
         <div className="p-6 overflow-y-auto flex-1 space-y-6">
+          <SavedFileBanner compact />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Configuration Settings */}
             <div className="space-y-4 bg-[#0A0B0E] p-5 border border-white/10">

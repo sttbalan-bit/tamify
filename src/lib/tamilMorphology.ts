@@ -8,8 +8,10 @@ import {
   modernizeArchaicTamilGlyphs,
   validateTamilSandhi,
   fixTamilSoundAlikeConfusions,
-  parseTamilNumerals
+  parseTamilNumerals,
+  normalizeWhitespaceAndPunctuation
 } from './openTamilEngine';
+import { repairMixedLegacyArtifacts, reorderTamilVowelSigns } from './legacyConverters';
 
 // ==========================================
 // GOVERNMENT & LEGAL TAMIL LEXICON GLOSSARY (120+ Official Terms)
@@ -161,6 +163,13 @@ export function normalizeTamilScript(rawUnicode: string): { normalized: string; 
   let text = rawUnicode;
   let fixesCount = 0;
 
+  // 0. Repair any partially-decoded legacy/Win-1252 or TACE16 PUA glyphs mixed with Unicode
+  const repairedMixed = repairMixedLegacyArtifacts(text);
+  if (repairedMixed !== text) {
+    fixesCount++;
+    text = repairedMixed;
+  }
+
   // 1. Convert Tamil numerals to standard Arabic representation where requested
   text = parseTamilNumerals(text);
 
@@ -169,22 +178,20 @@ export function normalizeTamilScript(rawUnicode: string): { normalized: string; 
   text = archaic.text;
   fixesCount += archaic.replacementsCount;
 
-  // 3. Fix misplaced / transposed Kombu (ெ, ே, ை) and vowel modifier errors (e.g. பறெுநர் -> பெறுநர், அனதை்துத் -> அனைத்துத், சயெலகப் -> செயலகப்)
+  // 3. Reorder kombus and split two-part vowel signs (including Grantha க்ஷ)
+  const reordered = reorderTamilVowelSigns(text);
+  if (reordered !== text) {
+    fixesCount++;
+    text = reordered;
+  }
+
+  // 4. Fix misplaced / transposed Kombu (ெ, ே, ை) and vowel modifier errors
   const soundAlike = fixTamilSoundAlikeConfusions(text);
   text = soundAlike.text;
   fixesCount += soundAlike.fixes.length;
 
-  // 4. Fix leading isolated kombu (when scanned/typed at start of word/token before consonant: e.g. ' ெப' -> ' பெ')
-  const leadingKombuRegex = /(^|[^\u0B80-\u0BFF\w])([ெேை])([க-ஹ])/g;
-  if (leadingKombuRegex.test(text)) {
-    text = text.replace(leadingKombuRegex, (_, prefix, kombu, cons) => {
-      fixesCount++;
-      return `${prefix}${cons}${kombu}`;
-    });
-  }
-
-  // 5. Fix broken O / Oo ligatures: consonant + 'ெ' + 'ா' => consonant + 'ொ'
-  const oRegex = /([க-ஹ])ொ/g;
+  // 5. Fix broken O / Oo / Au ligatures: consonant + 'ெ'/'ே' + 'ா'/'ள'
+  const oRegex = /(க்ஷ|[க-ஹ])ொ/g;
   if (oRegex.test(text)) {
     text = text.replace(oRegex, (_, cons) => {
       fixesCount++;
@@ -192,8 +199,7 @@ export function normalizeTamilScript(rawUnicode: string): { normalized: string; 
     });
   }
 
-  // 6. Fix broken Oo ligatures: consonant + 'ே' + 'ா' => consonant + 'ோ'
-  const ooRegex = /([க-ஹ])ோ/g;
+  const ooRegex = /(க்ஷ|[க-ஹ])ோ/g;
   if (ooRegex.test(text)) {
     text = text.replace(ooRegex, (_, cons) => {
       fixesCount++;
@@ -201,8 +207,7 @@ export function normalizeTamilScript(rawUnicode: string): { normalized: string; 
     });
   }
 
-  // 7. Fix broken Au ligatures: consonant + 'ெ' + 'ள' => consonant + 'ௌ'
-  const auRegex = /([க-ஹ])ெள/g;
+  const auRegex = /(க்ஷ|[க-ஹ])ெள(?![\u0BBE-\u0BCD])/g;
   if (auRegex.test(text)) {
     text = text.replace(auRegex, (_, cons) => {
       fixesCount++;
@@ -210,7 +215,7 @@ export function normalizeTamilScript(rawUnicode: string): { normalized: string; 
     });
   }
 
-  // 8. Remove duplicated consecutive pullis (e.g. க்் -> க்)
+  // 6. Remove duplicated consecutive pullis (e.g. க்் -> க்)
   const doublePulliRegex = /்+/g;
   text = text.replace(doublePulliRegex, (m) => {
     if (m.length > 1) {
@@ -219,6 +224,9 @@ export function normalizeTamilScript(rawUnicode: string): { normalized: string; 
     }
     return m;
   });
+
+  // 7. Strip extraction debug labels (Page X Table Y, ****) & normalize comma/period spacing
+  text = normalizeWhitespaceAndPunctuation(text);
 
   return { normalized: text, fixesCount };
 }
@@ -342,17 +350,21 @@ export function extractTamilDocumentStructureAndMetadata(
   let currentTable: { id: string; caption?: string; headers: string[]; rows: string[][] } | null = null;
 
   for (let i = 0; i < rawLines.length; i++) {
-    const line = rawLines[i].trim();
+    const rawLine = rawLines[i].trim();
+    if (!rawLine) continue;
+    const line = rawLine.replace(/\s*\|\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
     if (!line) continue;
 
-    // Detect Department
+    // Detect Department / Office Header
     if (!department && (line.includes('துறை') || line.includes('அலுவலகம்'))) {
       department = line;
     }
 
-    // Detect Order Number / Deed Number / Notification Number
+    // Detect Order / File Number (அரசாணை எண் / ந.க.எண் / ஆவண எண்)
     if (!orderNumber) {
-      const orderMatch = line.match(/(அரசாணை\s*(?:\(நிலை\))?\s*எண்[:\s]*[^\n,]+|ஆவண\s*எண்[:\s]*[^\n,]+|அறிவிக்கை\s*எண்[:\s]*[^\n,]+|பட்டா\s*எண்[:\s]*[^\n,]+|vz;[:\s]*[^\n,]+)/i);
+      const orderMatch = line.match(
+        /(ந\.?\s*க\.?\s*எண்[.: ]*[^\n,|]+|அரசாணை\s*(?:\(நிலை\))?\s*எண்[:.\s]*[^\n,]+|ஆவண\s*எண்[:.\s]*[^\n,]+|அறிவிக்கை\s*எண்[:.\s]*[^\n,]+|பட்டா\s*எண்[:.\s]*[^\n,]+|vz;[:.\s]*[^\n,]+)/i
+      );
       if (orderMatch) {
         orderNumber = orderMatch[1].trim();
       }
@@ -360,7 +372,9 @@ export function extractTamilDocumentStructureAndMetadata(
 
     // Detect Date
     if (!dateStr) {
-      const dateMatch = line.match(/(?:நாள்|தேதி|ehs;)[:\s]*([^\n]+)|(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})|(\d{4}[-—]ஆம்\s*ஆண்டு\s*[^\n]+தேதி)/i);
+      const dateMatch = line.match(
+        /(?:நாள்|தேதி|ehs;)[.: ]*([0-9.\-/ ]{6,20}|[^\n]+)|(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})|(\d{4}[-—]ஆம்\s*ஆண்டு\s*[^\n]+தேதி)/i
+      );
       if (dateMatch) {
         dateStr = (dateMatch[1] || dateMatch[2] || dateMatch[3] || line).trim();
       }
@@ -368,15 +382,36 @@ export function extractTamilDocumentStructureAndMetadata(
 
     // Detect Place / City
     if (!place) {
-      if (line.includes('சென்னை') || line.includes('திருக்கழுக்குன்றம்') || line.includes('மதுரை') || line.includes('கோயம்புத்தூர்') || line.includes('திருச்சிராப்பள்ளி')) {
+      if (
+        line.includes('சென்னை') ||
+        line.includes('கடலூர்') ||
+        line.includes('திருக்கழுக்குன்றம்') ||
+        line.includes('மதுரை') ||
+        line.includes('கோயம்புத்தூர்') ||
+        line.includes('திருச்சிராப்பள்ளி')
+      ) {
         place = line;
       }
     }
 
     // Detect Subject (பொருள் / சுருக்கம்)
     if (!subject) {
-      if (line.startsWith('பொருள்:') || line.startsWith('பொருள் :') || line.startsWith('nghUs;:')) {
-        subject = line.replace(/^(?:பொருள்|nghUs;)[:\s]*/i, '').trim();
+      const subjIdx = line.search(/(?:பொருள்|nghUs;)\s*:/i);
+      if (subjIdx !== -1) {
+        let subjText = line.slice(subjIdx).replace(/^(?:பொருள்|nghUs;)\s*[:\s]*/i, '').trim();
+        let lookAhead = i + 1;
+        while (
+          lookAhead < rawLines.length &&
+          lookAhead <= i + 4 &&
+          !subjText.includes('தொடர்பாக') &&
+          !/பார்வை\s*:/.test(rawLines[lookAhead])
+        ) {
+          const cont = rawLines[lookAhead].replace(/\s*\|\s*/g, ' ').trim();
+          if (!cont) break;
+          subjText += ' ' + cont;
+          lookAhead++;
+        }
+        subject = subjText.replace(/\s+/g, ' ').trim();
       } else if (line.startsWith('சுருக்கம்')) {
         subject = rawLines[i + 1]?.trim() || line;
       }
@@ -384,26 +419,50 @@ export function extractTamilDocumentStructureAndMetadata(
 
     // Detect Reference (பார்வை)
     if (!reference) {
-      if (line.startsWith('பார்வை:') || line.startsWith('பார்வை :') || line.startsWith('ghh;it:')) {
-        reference = line.replace(/^(?:பார்வை|ghh;it:)[:\s]*/i, '').trim();
-        if (!reference && rawLines[i + 1]) {
-          reference = rawLines[i + 1].trim();
+      const refIdx = line.search(/(?:பார்வை|ghh;it)\s*:/i);
+      if (refIdx !== -1) {
+        let refText = line.slice(refIdx).replace(/^(?:பார்வை|ghh;it)\s*[:\s]*/i, '').trim();
+        let lookAhead = i + 1;
+        while (
+          lookAhead < rawLines.length &&
+          lookAhead <= i + 3 &&
+          /^\d+\s*\./.test(rawLines[lookAhead].replace(/\s*\|\s*/g, ' ').trim())
+        ) {
+          const cont = rawLines[lookAhead].replace(/\s*\|\s*/g, ' ').trim();
+          refText = [refText, cont].filter(Boolean).join(' ');
+          lookAhead++;
         }
+        reference = refText.trim();
       }
     }
 
-    // Detect Signatory (கையொப்பம் / ஆணைப்படி)
+    // Detect Signatory ((ஒம்)/- / அலுவலர் / செயலாளர் / ஆணைப்படி)
     if (!signatory) {
-      if (line.includes('ஆணைப்படி') || line.includes('MSeupd; Mizg;gb') || line.includes('செயலாளர்') || line.includes('nrayhsh;') || line.includes('கிரயதாரர்') || line.includes('விற்பனையாளர்')) {
+      if (
+        line.includes('ஆணைப்படி') ||
+        line.includes('(ஒம்)') ||
+        line.includes('MSeupd; Mizg;gb') ||
+        line.includes('மாவட்டக் கல்வி அலுவலர்') ||
+        line.includes('செயலாளர்') ||
+        line.includes('nrayhsh;') ||
+        line.includes('கிரயதாரர்') ||
+        line.includes('விற்பனையாளர்')
+      ) {
         signatory = line;
-        if (rawLines[i + 1] && rawLines[i + 1].trim()) {
-          signatory += `, ${rawLines[i + 1].trim()}`;
+        if (
+          rawLines[i + 1] &&
+          rawLines[i + 1].trim() &&
+          !rawLines[i + 1].includes('பெறுநர்') &&
+          !line.includes('மாவட்டக் கல்வி அலுவலர்')
+        ) {
+          const nextClean = rawLines[i + 1].replace(/\s*\|\s*/g, ' ').trim();
+          if (nextClean) signatory += `, ${nextClean}`;
         }
       }
     }
 
-    // Detect Table Lines
-    if (line.startsWith('அட்டவணை:') || line.startsWith('அட்டவணை')) {
+    // Detect Table Lines using original rawLine (with pipes intact)
+    if (rawLine.startsWith('அட்டவணை:') || rawLine.startsWith('அட்டவணை')) {
       if (currentTable && currentTable.rows.length > 0) {
         tables.push(currentTable);
       }
@@ -416,13 +475,12 @@ export function extractTamilDocumentStructureAndMetadata(
       continue;
     }
 
-    if (line.includes('|')) {
-      const parts = line.split('|').map(p => p.trim()).filter(Boolean);
+    if (rawLine.includes('|')) {
+      const parts = rawLine.split('|').map(p => p.trim()).filter(Boolean);
       if (parts.length >= 2) {
         if (!currentTable) {
           currentTable = {
             id: `tbl-${tables.length + 1}`,
-            caption: 'அட்டவணை விவரங்கள்',
             headers: parts,
             rows: []
           };
@@ -432,7 +490,7 @@ export function extractTamilDocumentStructureAndMetadata(
           currentTable.rows.push(parts);
         }
       }
-    } else if (currentTable && currentTable.rows.length > 0 && line.length > 0 && !line.includes('|')) {
+    } else if (currentTable && currentTable.rows.length > 0 && rawLine.length > 0 && !rawLine.includes('|')) {
       tables.push(currentTable);
       currentTable = null;
     }

@@ -6,22 +6,31 @@
  * - Work Output with Immediate TAU-Marutham DOCX Download
  * - Batch Upload & Parallel Processing
  * - Batch Output Download (All DOCX in ZIP & Individual DOCX)
+ * - Standalone Android Native Bridge & Offline Conversion Support
  */
-import React, { useState, useRef } from 'react';
-import { Header } from './components/Header';
+import React, { useState, useRef, useEffect } from 'react';
+import { Header, AppWorkflowTab } from './components/Header';
 import { WorkWorkspace } from './components/WorkWorkspace';
+import { ReplyLetterWorkspace } from './components/ReplyLetterWorkspace';
 import { BatchProcessingQueue } from './components/BatchProcessingQueue';
 import { DocxExportModal } from './components/DocxExportModal';
+import { ApiKeySettingsModal } from './components/ApiKeySettingsModal';
+import { ReplyLetterModal } from './components/ReplyLetterModal';
 import { OCRProcessResult, EncodingType, BatchQueueItem, BatchProcessSettings } from './types';
-import { convertLegacyToUnicode } from './lib/legacyConverters';
-import { normalizeTamilScript, extractTamilDocumentStructureAndMetadata } from './lib/tamilMorphology';
+import { runTamifyOcrEnsemble, runDeterministicOfflineOcr } from './lib/clientOcrEngine';
+import { getStoredGeminiKey, getStoredServerUrl } from './lib/androidBridge';
 
 export default function App() {
   const [currentResult, setCurrentResult] = useState<OCRProcessResult | null>(null);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<'editor' | 'batch'>('editor');
+  const [activeTab, setActiveTab] = useState<AppWorkflowTab>('pdf_word');
   const [selectedEncoding, setSelectedEncoding] = useState<EncodingType>('AUTO_DETECT');
   const [isDocxModalOpen, setIsDocxModalOpen] = useState<boolean>(false);
+  const [isReplyModalOpen, setIsReplyModalOpen] = useState<boolean>(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [hasApiKey, setHasApiKey] = useState<boolean>(() =>
+    Boolean(getStoredGeminiKey() || getStoredServerUrl())
+  );
 
   // Batch Queue State
   const [batchQueue, setBatchQueue] = useState<BatchQueueItem[]>([]);
@@ -30,39 +39,9 @@ export default function App() {
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Deterministic + morphological client OCR builder
-  const buildClientResult = (text?: string, enc: EncodingType = 'AUTO_DETECT', title?: string): OCRProcessResult => {
-    const startTime = Date.now();
-    let contentToProcess = text || '';
-
-    let converted = contentToProcess;
-    if (enc === 'BAMINI' || enc === 'TSCII' || enc === 'TAM' || enc === 'TAB' || enc === 'SHREELIPI') {
-      converted = convertLegacyToUnicode(contentToProcess, enc);
-    }
-    const { normalized, fixesCount } = normalizeTamilScript(converted);
-    const docStructure = extractTamilDocumentStructureAndMetadata(normalized, title);
-
-    return {
-      detectedEncoding: enc === 'AUTO_DETECT' ? 'SCANNED_IMAGE_OCR' : enc,
-      encodingConfidence: 0.98,
-      processingMethod: 'HYBRID_FUSED',
-      metadata: docStructure.metadata,
-      fullUnicodeText: normalized,
-      lines: docStructure.lines,
-      tables: docStructure.tables,
-      overallConfidence: 0.97,
-      highConfidenceCount: docStructure.highCount,
-      mediumConfidenceCount: docStructure.medCount,
-      lowConfidenceCount: docStructure.lowCount,
-      morphologyStats: {
-        sandhiAdjusted: docStructure.sandhiCount,
-        govTermsIdentified: docStructure.govTermsCount,
-        ligaturesFixed: fixesCount,
-        archaicGlyphsResolved: 0
-      },
-      processingTimeMs: Date.now() - startTime,
-      logs: ['Tamil Unicode conversion completed with TAU-Marutham typography']
-    };
+  // Refresh key indicator
+  const refreshKeyStatus = () => {
+    setHasApiKey(Boolean(getStoredGeminiKey() || getStoredServerUrl()));
   };
 
   // Process a single queue item
@@ -73,8 +52,12 @@ export default function App() {
       let mimeType = item.mimeType;
 
       if (!imageBase64 && !rawText && item.fileObject) {
-        const isPdf = item.fileObject.type === 'application/pdf' || item.fileObject.name.toLowerCase().endsWith('.pdf');
-        const isImg = item.fileObject.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|tiff|avif)$/i.test(item.fileObject.name);
+        const isPdf =
+          item.fileObject.type === 'application/pdf' ||
+          item.fileObject.name.toLowerCase().endsWith('.pdf');
+        const isImg =
+          item.fileObject.type.startsWith('image/') ||
+          /\.(jpe?g|png|webp|gif|bmp|tiff|avif)$/i.test(item.fileObject.name);
         if (isPdf || isImg) {
           imageBase64 = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
@@ -93,28 +76,17 @@ export default function App() {
         }
       }
 
-      const res = await fetch('/api/ocr-ensemble', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64,
-          mimeType,
-          rawText,
-          requestedEncoding: item.selectedEncoding || 'AUTO_DETECT',
-          userHint: item.userHint || item.name
-        })
+      return await runTamifyOcrEnsemble({
+        imageBase64,
+        mimeType,
+        rawText,
+        requestedEncoding: item.selectedEncoding || 'AUTO_DETECT',
+        userHint: item.userHint || item.name
       });
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.error || `Server status ${res.status}`);
-      }
-
-      return await res.json();
     } catch (err: any) {
       console.warn(`Falling back to client engine for ${item.name}:`, err);
       if (item.rawText && item.rawText.trim().length > 0) {
-        return buildClientResult(item.rawText, item.selectedEncoding, item.name);
+        return runDeterministicOfflineOcr(item.rawText, item.selectedEncoding, item.name);
       }
       throw err;
     }
@@ -174,6 +146,9 @@ export default function App() {
             )
           );
         } catch (err: any) {
+          if (err?.message?.includes('MISSING_GEMINI_KEY')) {
+            setIsSettingsOpen(true);
+          }
           setBatchQueue((prev) =>
             prev.map((q) =>
               q.id === currentItem.id
@@ -203,11 +178,11 @@ export default function App() {
   // Inspect item from batch queue in the main workspace
   const handleInspectBatchItem = (result: OCRProcessResult) => {
     setCurrentResult(result);
-    setActiveTab('editor');
+    setActiveTab('pdf_word');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Main Single Processing Handler (Upload & Camera Scan)
+  // Main Single Processing Handler (Upload, Camera Scan & Offline Legacy)
   const handleProcessDocument = async (payload: {
     imageBase64?: string;
     mimeType?: string;
@@ -219,30 +194,26 @@ export default function App() {
     setErrorMessage(null);
 
     try {
-      const res = await fetch('/api/ocr-ensemble', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: payload.imageBase64,
-          mimeType: payload.mimeType,
-          rawText: payload.rawText,
-          requestedEncoding: payload.requestedEncoding,
-          userHint: payload.userHint
-        })
+      const data = await runTamifyOcrEnsemble({
+        imageBase64: payload.imageBase64,
+        mimeType: payload.mimeType,
+        rawText: payload.rawText,
+        requestedEncoding: payload.requestedEncoding,
+        userHint: payload.userHint
       });
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.error || `சேவை பிழை (Status: ${res.status})`);
-      }
-
-      const data = await res.json();
       setCurrentResult(data);
       setErrorMessage(null);
     } catch (err: any) {
-      console.warn('Backend call failed:', err);
-      if (payload.rawText && payload.rawText.trim().length > 0) {
-        const fallback = buildClientResult(payload.rawText, payload.requestedEncoding, payload.userHint);
+      console.warn('OCR processing failed:', err);
+      if (err?.message?.includes('MISSING_GEMINI_KEY')) {
+        setIsSettingsOpen(true);
+      }
+      if (payload.rawText && payload.rawText.trim().length > 0 && !payload.imageBase64) {
+        const fallback = runDeterministicOfflineOcr(
+          payload.rawText,
+          payload.requestedEncoding,
+          payload.userHint
+        );
         setCurrentResult(fallback);
         setErrorMessage(null);
       } else {
@@ -253,17 +224,38 @@ export default function App() {
     }
   };
 
+  // Support Android Share Intent (ACTION_SEND / ACTION_VIEW)
+  useEffect(() => {
+    window.onAndroidSharedFile = (shared) => {
+      setActiveTab('pdf_word');
+      void handleProcessDocument({
+        imageBase64: shared.base64Data
+          ? `data:${shared.mimeType};base64,${shared.base64Data}`
+          : undefined,
+        mimeType: shared.mimeType,
+        rawText: shared.rawText,
+        requestedEncoding: selectedEncoding,
+        userHint: shared.name
+      });
+    };
+    return () => {
+      delete window.onAndroidSharedFile;
+    };
+  }, [selectedEncoding]);
+
   const completedCount = batchQueue.filter((i) => i.status === 'COMPLETED').length;
 
   return (
     <div className="min-h-screen bg-[#0A0B0E] text-[#D1D5DB] flex flex-col font-sans selection:bg-[#FFB800] selection:text-black">
-      {/* Minimal Header */}
+      {/* Header with 4 Core Workflows */}
       <Header
         currentResult={currentResult}
         isProcessing={isProcessing}
         onOpenDocxModal={() => setIsDocxModalOpen(true)}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        hasApiKey={hasApiKey}
         onReset={() => {
-          setActiveTab('editor');
+          setActiveTab('pdf_word');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         activeTab={activeTab}
@@ -272,8 +264,8 @@ export default function App() {
         completedBatchCount={completedCount}
       />
 
-      {/* Main Workspace: Single Document (Work Input & Work Output) OR Batch Processing */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Main Workspace */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8">
         {activeTab === 'batch' ? (
           <BatchProcessingQueue
             queue={batchQueue}
@@ -283,8 +275,16 @@ export default function App() {
             onPauseBatch={handlePauseBatch}
             onInspectDocument={handleInspectBatchItem}
           />
+        ) : activeTab === 'reply' ? (
+          <ReplyLetterWorkspace
+            sourceResult={currentResult}
+            onUpdateSourceResult={setCurrentResult}
+            selectedEncoding={selectedEncoding}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+          />
         ) : (
           <WorkWorkspace
+            workflowMode={activeTab === 'pdf_excel' ? 'pdf_excel' : 'pdf_word'}
             currentResult={currentResult}
             onUpdateResult={setCurrentResult}
             isProcessing={isProcessing}
@@ -292,6 +292,8 @@ export default function App() {
             selectedEncoding={selectedEncoding}
             setSelectedEncoding={setSelectedEncoding}
             onOpenDocxModal={() => setIsDocxModalOpen(true)}
+            onOpenReplyModal={() => setActiveTab('reply')}
+            onOpenSettings={() => setIsSettingsOpen(true)}
             onSwitchToBatch={() => setActiveTab('batch')}
             errorMessage={errorMessage}
             onClearError={() => setErrorMessage(null)}
@@ -323,6 +325,22 @@ export default function App() {
           result={currentResult}
         />
       )}
+
+      {/* Return / Reply Letter Generator Modal */}
+      {currentResult && (
+        <ReplyLetterModal
+          isOpen={isReplyModalOpen}
+          onClose={() => setIsReplyModalOpen(false)}
+          sourceResult={currentResult}
+        />
+      )}
+
+      {/* Mobile / API Key Settings Modal */}
+      <ApiKeySettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        onSaved={refreshKeyStatus}
+      />
     </div>
   );
 }

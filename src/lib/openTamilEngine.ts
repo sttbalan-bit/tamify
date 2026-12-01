@@ -187,10 +187,11 @@ export function modernizeArchaicTamilGlyphs(text: string): { text: string; repla
     // Old Grantha Sri variants
     [/ஸ\u0BCD\u0BB0\u0BC0/g, 'ஸ்ரீ'],
     [/ஶ\u0BCD\u0BB0\u0BC0/g, 'ஸ்ரீ'],
-    // Attached modifier fixes
+    // Attached modifier fixes (never collapse ெ + ள when ள takes pulli/vowel like வெள்ளி, வெள்ளூர்)
     [/([க-ஹ])\u0BC6\u0BBE/g, '$1ொ'],
     [/([க-ஹ])\u0BC7\u0BBE/g, '$1ோ'],
-    [/([க-ஹ])\u0BC6\u0BD7/g, '$1ௌ']
+    [/([க-ஹ])\u0BC6\u0BD7/g, '$1ௌ'],
+    [/([க-ஹ])\u0BC6ள(?![\u0BBE-\u0BCD])/g, '$1ௌ']
   ];
 
   for (const [pattern, repl] of archaicReplacements) {
@@ -317,16 +318,8 @@ export function fixTransposedTamilKombuAndLigatures(text: string): {
   const fixes: ConfusionFix[] = [];
   let count = 0;
 
-  // 1. Transposition Pattern A: [Consonant 1] + [Consonant 2] + [ெ/ே/ை] + ்
-  //    In valid Tamil, a consonant cannot have both a vowel sign (ெ/ே/ை) AND a virama/pulli (்).
-  //    The vowel modifier belongs to Consonant 1, and the pulli belongs to Consonant 2.
-  //    e.g. னதை் -> னைத் (அனதை்துத் -> அனைத்துத்)
-  //         றதை் -> றைத் (துறதை் -> துறைத்)
-  //         சயெ் -> செய் (சயெ்து -> செய்து)
-  //         றகை் -> றைக் (பொதுத்துறகை்கு -> பொதுத்துறைக்கு)
-  //         வணே் -> வேண் (வணே்டும் -> வேண்டும்)
-  //         பறெ் -> பெற் (பறெ்று -> பெற்று)
-  const patternA = /([க-ஹ])([க-ஹ])([ெேை])்/g;
+  // 1. Transposition Pattern A: [Consonant 1] + [Consonant 2 (incl. க்ஷ)] + [ெ/ே/ை] + ்
+  const patternA = /(க்ஷ|[க-ஹ])(க்ஷ|[க-ஹ])([ெேை])்/g;
   if (patternA.test(res)) {
     res = res.replace(patternA, (match, c1, c2, kombu) => {
       const fixed = `${c1}${kombu}${c2}்`;
@@ -340,14 +333,8 @@ export function fixTransposedTamilKombuAndLigatures(text: string): {
     });
   }
 
-  // 2. Transposition Pattern B: [Consonant 1] + [Consonant 2] + [ெ/ே] + [Vowel Sign 2: ா, ி, ீ, ு, ூ]
-  //    In valid Tamil, a single consonant cannot take two contradictory vowel signs simultaneously.
-  //    The kombu (ெ/ே) was visually attached before Consonant 2, but logically modifies Consonant 1.
-  //    e.g. பறெு -> பெறு (பறெுநர் -> பெறுநர்)
-  //         களெு -> கெழு
-  //         தளெி -> தெளி
-  //         பறெி -> பெரி / பெறி
-  const patternB = /([க-ஹ])([க-ஹ])([ெே])([ாிீுூ])/g;
+  // 2. Transposition Pattern B: [Consonant 1] + [Consonant 2] + [ெ/ே/ை] + [Vowel Sign 2: ா, ி, ீ, ு, ூ]
+  const patternB = /(க்ஷ|[க-ஹ])(க்ஷ|[க-ஹ])([ெேை])([ாிீுூ])/g;
   if (patternB.test(res)) {
     res = res.replace(patternB, (match, c1, c2, kombu, v2) => {
       const fixed = `${c1}${kombu}${c2}${v2}`;
@@ -417,9 +404,19 @@ export function fixTamilSoundAlikeConfusions(text: string): { text: string; fixe
     [/\bகிரயபத்திரம்\b/g, 'கிரயப் பத்திரம்', 'Sandhi stop insertion in Deed'],
     [/\bநன்செய்\s*நிலம்\b/g, 'நன்செய் நிலம்', 'Standard land revenue term'],
     [/\bவிஸ்தீரனம்\b/g, 'விஸ்தீரணம்', 'Fix ன -> ண in விஸ்தீரணம்'],
-    [/\bபார்வை:\s*/g, 'பார்வை: ', 'Colon spacing standardization'],
-    [/\bபொருள்:\s*/g, 'பொருள்: ', 'Colon spacing standardization'],
-    [/\bசுற்றறிக்கை\b/g, 'சுற்றறிக்கை', 'Standard administrative circular spelling']
+    [/\bபார்வை\s*:\s*/g, 'பார்வை: ', 'Colon spacing standardization'],
+    [/\bபொருள்\s*:\s*/g, 'பொருள்: ', 'Colon spacing standardization'],
+    [/\bசுற்றறிக்கை\b/g, 'சுற்றறிக்கை', 'Standard administrative circular spelling'],
+    // Domain-specific Education / Govt PDF dropped-glyph & spelling N-gram repairs
+    [/\u0B85\u0BB5\u0B9A\u0BB0\u0BAE\u0BCD\s*\/\s*\u0BA4(?:\u0BA9\u0BBF)?\u0B95\u0BB5\u0BA9\u0BAE\u0BCD/g, '\u0B85\u0BB5\u0B9A\u0BB0\u0BAE\u0BCD/\u0BA4\u0BA9\u0BBF\u0B95\u0BB5\u0BA9\u0BAE\u0BCD', 'Restore Urgency banner spelling'],
+    [/(ஆசிரியரல்லாத\s+)பயாளர்க/g, '$1பணியாளர்க', 'Restore பணியாளர்களுக்கு (dropped ணி glyph)'],
+    [/பந்தப்?\s*ப+[ப்]*[டடு]+கிறது/g, 'பணிந்தனுப்பப்படுகிறது', 'Restore பணிந்தனுப்பப்படுகிறது (CC forwarding clause)'],
+    [/அப்ப\s+இயலாத/g, 'அனுப்ப இயலாத', 'Restore அனுப்ப (dropped னு soft-hyphen)'],
+    [/அப்பி\s+வைக்குமாறு/g, 'அனுப்பி வைக்குமாறு', 'Restore அனுப்பி (dropped னு soft-hyphen)'],
+    [/இராமகி(?:ரு|±)[னிஷ]*ணா/g, 'இராமகிருஷ்ணா', 'Restore Grantha ஷ்ணா in இராமகிருஷ்ணா'],
+    [/(?:ேட|டே)(?:\u00E8|ஷ்)ஷ(?:\u00E5|ன்)/g, 'டேனிஷ்மிஷன்', 'Restore Danish Mission school name'],
+    [/டேனிஷ்\s*மிஷன்/g, 'டேனிஷ்மிஷன்', 'Standardize Danish Mission school name'],
+    [/(பணியாளர்\s+)தாகுதி/g, '$1தொகுதி', 'Restore பணியாளர் தொகுதி (Personnel Wing)']
   ];
 
   for (const [pattern, repl, reason] of commonConfusionMap) {
@@ -436,17 +433,92 @@ export function fixTamilSoundAlikeConfusions(text: string): { text: string; fixe
   return { text: res, fixes };
 }
 
+/**
+ * Strips PDF extraction debug labels (`Page X Table Y`, `****`), normalizes spacing after
+ * commas and periods (preserving decimals, dates, URLs/extensions, and Tamil initials like ந.க.எண்),
+ * predicts missing Tamil word boundaries after fused case/verb endings, and collapses excess whitespace.
+ */
+export function normalizeWhitespaceAndPunctuation(text: string): string {
+  if (!text) return '';
+  let out = text;
+
+  // Strip debug table captions & asterisk separator lines
+  out = out.replace(/(?:^|\n)[ \t]*Page\s+\d+\s+Table\s+\d+[ \t]*(?=\n|$)/gi, '\n');
+  out = out.replace(/^[ \t]*\*{4,}[ \t]*$/gm, '');
+  out = out.replace(/\*{4,}/g, ' ');
+
+  // Fix spaces wrongly inserted BEFORE dots inside dates ("25 .11.2026" -> "25.11.2026")
+  // or doubled dots in school abbreviations ("மே.நி..பள்ளி" -> "மே.நி.பள்ளி")
+  out = out.replace(/(\d)\s+\.(\d{1,2}\.\d{2,4})/g, '$1.$2');
+  out = out.replace(/([\u0B80-\u0BFF])\s+,/g, '$1,');
+  out = out.replace(/([\u0B80-\u0BFF])\.{2,}(?=[\u0B80-\u0BFF])/g, '$1.');
+
+  // Word-boundary predictor for tightly fused official Tamil phrases & digits
+  out = out.replace(/மாறு(?=(?:கோர|கேட்|அனுப்ப|தெரிவி|வழங்க|நடவடிக்|சமர்ப்பி|கொள்ள))/g, 'மாறு ');
+  out = out.replace(/முன்னிட்டு(?=(?:கேக்|[கசதப]))/g, 'முன்னிட்டு ');
+  out = out.replace(/(\d{4})(?=(?:நாள்|மற்றும்|ஆண்டு|அரசாணை|மாவட்ட|கடித))/g, '$1 ');
+  out = out.replace(/\)(?=[\u0B80-\u0BFF])/g, ') ');
+  out = out.replace(/(ந\.க\.எண்)\.?(?=\d)/g, '$1. ');
+
+  // Insert space after comma unless separating thousands digits (e.g., 4,500)
+  out = out.replace(/(\D),(?=[^\s\n|"'”’)\]])/g, '$1, ');
+  out = out.replace(/(\d),(?=[^\s\d\n|"'”’)\]])/g, '$1, ');
+
+  // Insert space after period after numbered prefixes (e.g., "1.அரசாணை" -> "1. அரசாணை")
+  out = out.replace(/(^|[\s(])(\d{1,3})\.(?=[\u0B80-\u0BFF])/gm, '$1$2. ');
+
+  // Insert space after period ending a real 3+ syllable Tamil word (preserving initials like ஆர்.சி., ந.க.எண், அ.இஸ்மாயில்)
+  out = out.replace(
+    /((?:[\u0B85-\u0BB9][\u0BBE-\u0BCD]?){3,})\.(?=[\u0B80-\u0BFF]|[A-Za-z]{2,})/g,
+    '$1. '
+  );
+
+  // Clean stray space right after opening bracket before Tamil text (e.g., "( இடைநிலை" -> "(இடைநிலை")
+  out = out.replace(/\(\s+(?=[\u0B80-\u0BFF])/g, '(');
+
+  // Normalize horizontal spaces per line
+  out = out
+    .split('\n')
+    .map((line) => line.replace(/[ \t]{2,}/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n');
+
+  return out;
+}
+
 // ==========================================
 // 6. TAMIL NUMERAL CONVERTER (எண்கள் மாற்றி)
 // ==========================================
 
 /**
- * Converts Tamil numerals (e.g. ௨௲௨௪) into standard Arabic numbers (e.g. 2024)
+ * Decodes Tamil numeral tokens (traditional additive multiplier + modern positional) into Arabic numbers.
+ * Example: '௨௲௨௰௪ ஆம் ஆண்டு' -> '2024 ஆம் ஆண்டு', '௨௲௨௪' -> '2024'
  */
 export function parseTamilNumerals(text: string): string {
   if (!text) return '';
-  return text.replace(/[௦-௲]/g, (digit) => {
-    return TAMIL_NUMERALS_MAP[digit] !== undefined ? String(TAMIL_NUMERALS_MAP[digit]) : digit;
+  return text.replace(/[௦-௲]+/g, (token) => {
+    const hasMultiplier = /[௰௱௲]/.test(token);
+    if (!hasMultiplier) {
+      return token
+        .split('')
+        .map((ch) => (TAMIL_NUMERALS_MAP[ch] !== undefined ? String(TAMIL_NUMERALS_MAP[ch]) : ch))
+        .join('');
+    }
+
+    let total = 0;
+    let current = 0;
+    for (const ch of token) {
+      const val = TAMIL_NUMERALS_MAP[ch];
+      if (val === undefined) continue;
+      if (val >= 10) {
+        total += (current > 0 ? current : 1) * val;
+        current = 0;
+      } else {
+        current = current * 10 + val;
+      }
+    }
+    total += current;
+    return String(total);
   });
 }
 
