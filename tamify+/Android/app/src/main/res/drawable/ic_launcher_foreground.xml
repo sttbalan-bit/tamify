@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left PDF Document -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#E5252A"
+        android:strokeWidth="3"
+        android:pathData="M24,32 L40,32 L46,38 L46,72 L24,72 Z" />
+    <path
+        android:fillColor="#E5252A"
+        android:pathData="M40,32 L40,38 L46,38 Z" />
+    <!-- Red Arrow -->
+    <path
+        android:fillColor="#FFB800"
+        android:pathData="M48,50 L58,50 L58,45 L66,53 L58,61 L58,56 L48,56 Z" />
+    <!-- Right DOCX Sheet -->
+    <path
+        android:fillColor="#185ABD"
+        android:pathData="M64,30 L84,30 L84,74 L64,74 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M69,36 L80,36 L80,68 L69,68 Z" />
+    <!-- Green Tamil accent bar -->
+    <path
+        android:fillColor="#00FF66"
+        android:pathData="M71,44 L78,44 L78,47 L71,47 Z" />
+    <path
+        android:fillColor="#185ABD"
+        android:pathData="M71,50 L78,50 L78,52 L71,52 Z" />
+    <path
+        android:fillColor="#185ABD"
+        android:pathData="M71,55 L76,55 L76,57 L71,57 Z" />
+</vector>
