@@ -118,7 +118,26 @@ function renderTableBlock(
 
   const maxRowCols = tbl.rows.reduce((max, r) => Math.max(max, r.length), 0);
   const colCount = Math.max(1, tbl.headers?.length || 0, maxRowCols);
-  const colWidthPct = Math.max(10, Math.floor(100 / colCount));
+
+  // Column widths follow the content (longest word, typical cell length), so a 2-character
+  // serial column does not take the same width as a name or remarks column.
+  const weights = Array.from({ length: colCount }, (_, c) => {
+    const cells = tbl.rows.map((r) => (r[c] || '').trim()).filter(Boolean);
+    const longestWord = Math.max(
+      0,
+      ...cells.map((t) => Math.max(...t.split(/\s+/).map((w) => w.length))),
+      ...(tbl.headers?.[c] || '').split(/\s+/).map((w) => Math.min(w.length, 9))
+    );
+    const avg = cells.length ? cells.reduce((sum, t) => sum + t.length, 0) / cells.length : 4;
+    return Math.max(3, longestWord, Math.min(avg, 34)) + 2;
+  });
+  const weightSum = weights.reduce((a, b) => a + b, 0);
+  const colPct = weights.map((w) => Math.max(3, Math.round((100 * w) / weightSum)));
+
+  // Wide tables (seniority lists, registers): smaller type and tighter cells.
+  const dense = colCount >= 8;
+  const cellHalfPoints = dense ? Math.min(halfPoints, colCount >= 11 ? 16 : 18) : halfPoints;
+  const cellMargins = dense ? { top: 30, bottom: 30, left: 50, right: 50 } : CELL_MARGINS;
 
   const tableRows: TableRow[] = [];
 
@@ -127,17 +146,17 @@ function renderTableBlock(
       new TableRow({
         tableHeader: true,
         children: tbl.headers.map(
-          (h) =>
+          (h, c) =>
             new TableCell({
-              width: { size: colWidthPct, type: WidthType.PERCENTAGE },
-              margins: CELL_MARGINS,
+              width: { size: colPct[c] ?? colPct[colPct.length - 1], type: WidthType.PERCENTAGE },
+              margins: cellMargins,
               borders: cellBorders,
               verticalAlign: VerticalAlign.CENTER,
               shading: { type: ShadingType.CLEAR, fill: 'F1F5F9' },
               children: [
                 new Paragraph({
                   alignment: AlignmentType.CENTER,
-                  children: buildStyledRuns(h, primaryFont, halfPoints, '0F172A', true)
+                  children: buildStyledRuns(h, primaryFont, cellHalfPoints, '0F172A', true)
                 })
               ]
             })
@@ -151,15 +170,15 @@ function renderTableBlock(
     tableRows.push(
       new TableRow({
         children: paddedRow.map(
-          (cell) =>
+          (cell, c) =>
             new TableCell({
-              width: { size: colWidthPct, type: WidthType.PERCENTAGE },
-              margins: CELL_MARGINS,
+              width: { size: colPct[c], type: WidthType.PERCENTAGE },
+              margins: cellMargins,
               borders: cellBorders,
               verticalAlign: VerticalAlign.CENTER,
               children: [
                 new Paragraph({
-                  children: buildStyledRuns(cell || ' ', primaryFont, halfPoints, '1E293B')
+                  children: buildStyledRuns(cell || ' ', primaryFont, cellHalfPoints, '1E293B')
                 })
               ]
             })
@@ -172,6 +191,7 @@ function renderTableBlock(
     out.push(
       new Table({
         width: { size: 100, type: WidthType.PERCENTAGE },
+        columnWidths: colPct.map((pct) => Math.round(pct * 100)),
         rows: tableRows
       })
     );

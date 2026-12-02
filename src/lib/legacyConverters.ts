@@ -420,11 +420,15 @@ const EXTENDED_TAMIL_LIGATURE_C1_HIGH: Record<string, string> = {
   '\u0088': 'ளி', '\u02C6': 'ளி', // ˆ
   '\u0089': 'ழி', '\u2030': 'ழி', // ‰
   '\u008A': 'வி', '\u0160': 'வி', // Š
+  '\u008B': 'ஷி',
+  '\u008C': 'ஸி',
+  '\u008D': 'ஹி',
 
   // ஈ-series (offset +0x16 from இ-series)
   '\u008E': 'கீ', '\u017D': 'கீ', // Ž
   '\u008F': 'ஙீ',
   '\u0090': 'சீ',
+  '\u0091': 'ஜீ', // ஆ.\u0091வா -> ஆ.ஜீவா
   '\u0093': 'டீ', '\u201C': 'டீ',
   '\u0094': 'ணீ', '\u201D': 'ணீ',
   '\u0095': 'தீ', '\u2022': 'தீ', // •
@@ -457,6 +461,7 @@ const EXTENDED_TAMIL_LIGATURE_C1_HIGH: Record<string, string> = {
   '\u00B3': 'லு',
   '\u00B4': 'ளு',
   '\u00B5': 'ழு',
+  '\u03BC': 'ழு', // pdf.js NFKC-normalises the µ slot to Greek mu
   '\u00B6': 'வு',
 
   // ஊ-series (0xB7 - 0xC9)
@@ -502,33 +507,85 @@ const EXTENDED_TAMIL_LIGATURE_C1_HIGH: Record<string, string> = {
   '\u00E6': 'ஸ்',
   '\u00E7': 'ஜ்',
   '\u00E8': 'ஷ்',
-  '\u00E9': 'ஹ்',
-  '\u00EA': 'க்ஷ்',
+  '\u00E9': 'ஜ்', // கனகராé -> கனகராஜ்
+  '\u00EA': 'சி', // êவகÕைக -> சிவகங்கை
+  '\u00EB': 'ணி', // பëயாளß -> பணியாளர்
+  '\u00ED': 'ச்', // தØடíசß -> தட்டச்சர்
+  '\u00EE': 'ஞ்', // காîê®ரÝ -> காஞ்சிபுரம்
+  '\u00D0': 'ஸ்ரீ', // Ðவாசå -> ஸ்ரீனிவாசன்
+  '\u00A1': 'ஷீ', // ¡பா -> ஷீபா
   '\u0153;': 'ழ்',
-  '\u0153': 'ழ'
+  '\u0153': 'ழ',
+
+  // Unassigned Tamil-block slots used by a second TN-Govt font (seen in seniority lists):
+  // பத௳ உயர்௵க்கான \u0BDAன்\u0BD1ரிமைப் -> பதவி உயர்வுக்கான முன்னுரிமைப்
+  '\u0BC4': 'டு',
+  '\u0BD1': 'னு',
+  '\u0BD6': 'பு',
+  '\u0BDA': 'மு',
+  '\u0BDC': 'யி',
+  '\u0BE0': 'ரு',
+  '\u0BF3': 'வி',
+  '\u0BF5': 'வு'
 };
 
 const EXTENDED_ASCII_LIGATURE_MAP: Record<string, string> = {
   'x': 'கி',
   'y': 'ஙி',
   'z': 'சி',
-  '{': 'ஞி',
+  '{': 'ஜி', // பாலா{ -> பாலாஜி
   '}': 'டி',
   '~': 'ணி'
 };
+
+/**
+ * TN-Govt fonts store னு in the U+00AD (soft hyphen) slot, which pdf.js discards, so
+ * அனுப்பி arrives as அப்பி. Restore the common office words this breaks; real words such
+ * as அப்பா / அப்படி / அப்புறம் are left alone.
+ */
+function restoreDroppedNuGlyph(text: string): string {
+  return text
+    .replace(/(^|[^\u0B80-\u0BFF])அப்ப(?=ி|ப்ப|ுத|ும|ுவ|ுக|ுங|ுமா)/g, '$1அனுப்ப')
+    .replace(/முன்ரிமை/g, 'முன்னுரிமை')
+    .replace(/(^|[^\u0B80-\u0BFF])அமதி/g, '$1அனுமதி')
+    .replace(/ஏதேமிருப்/g, 'ஏதேனுமிருப்')
+    .replace(/(^|[^\u0B80-\u0BFF])அபவ/g, '$1அனுபவ');
+}
+
+/**
+ * Visual-order fonts store the left-side vowel signs (ெ ே ை) BEFORE their consonant, so
+ * "தலைமை" arrives as "த ைல ைம". When a page is known to be visual-order, every such sign
+ * belongs to the consonant that follows it. Apply only to text that is still in raw font
+ * order (not to output that was already converted to logical Unicode).
+ */
+export function fixVisualKombuOrder(input: string): string {
+  if (!input) return input;
+  return input.replace(/([\u0BC6\u0BC7\u0BC8]) ?(க்ஷ|[\u0B95-\u0BB9])/g, '$2$1').normalize('NFC');
+}
+
+/** True when raw PDF strings put vowel signs at word starts — impossible in logical Unicode. */
+export function looksLikeVisualKombuOrder(rawStrings: string[]): boolean {
+  let hits = 0;
+  for (const s of rawStrings) {
+    const m = s.match(/(?:^|[\s(/.,:;\-])[\u0BC6\u0BC7\u0BC8][\u0B95-\u0BB9]/g);
+    if (m) hits += m.length;
+    if (hits >= 3) return true;
+  }
+  return false;
+}
 
 /**
  * Repairs partially-decoded mixed Tamil Unicode + residual legacy/Win-1252/C1 glyphs
  * (e.g. 0x78-0xEA glyphs from TN-Govt PDFs, TACE16 PUA glyphs) while strictly
  * protecting English words, German strings, URLs, and file extensions.
  */
-export function repairMixedLegacyArtifacts(input: string): string {
+export function repairMixedLegacyArtifacts(input: string, opts: { assumeHybrid?: boolean } = {}): string {
   if (!input) return '';
   let text = convertTace16PuaToUnicode(input);
 
   const hasTamilContext =
     /[\u0B80-\u0BFF]/.test(text) ||
-    /[\u007F-\u009F\u00A4-\u00EA\u0153\u0160\u017D\u2026\u2020\u2021\u20AC\u201A\u0192\u201E\u02C6\u2030]/.test(
+    /[\u007F-\u009F\u00A1-\u00EE\u03BC\u0153\u0160\u017D\u2026\u2020\u2021\u20AC\u201A\u0192\u201E\u02C6\u2030]/.test(
       text
     );
 
@@ -546,12 +603,16 @@ export function repairMixedLegacyArtifacts(input: string): string {
     '\u00A4', '\u00A6', '\u00AB', '\u00AF', '\u00B1', '\u00B2', '\u00B3',
     '\u00B4', '\u00B7', '\u00BE', '\u00C1', '\u00C2', '\u00C3', '\u00C6', '\u00C7', '\u00C9',
     '\u00D4', '\u00D5', '\u00D6', '\u00D8', '\u00D9', '\u00DA', '\u00DB', '\u00DC', '\u00DD', '\u00DE',
-    '\u00DF', '\u00E0', '\u00E1', '\u00E2', '\u00E3', '\u00E4', '\u00E5', '\u00E6', '\u00E8'
+    '\u00DF', '\u00E0', '\u00E1', '\u00E2', '\u00E3', '\u00E4', '\u00E5', '\u00E6', '\u00E8',
+    '\u00E9', '\u00EA', '\u00EB', '\u00ED', '\u00EE', '\u00D0', '\u00A1', '\u00AE', '\u00B9',
+    '\u008B', '\u008C', '\u008D', '\u0091',
+    '\u0BC4', '\u0BD1', '\u0BD6', '\u0BDA', '\u0BDC', '\u0BE0', '\u0BF3', '\u0BF5'
   ]);
 
-  const extendedPattern = /[\u007F-\u00EA\u0153\u0160\u017D\u2026\u2020\u2021\u20AC\u201A\u0192\u201E\u02C6\u2030\u201C\u201D\u2022]/;
+  const extendedPattern = /[\u007F-\u00EE\u03BC\u0BC4\u0BD1\u0BD6\u0BDA\u0BDC\u0BE0\u0BF3\u0BF5\u0153\u0160\u017D\u2026\u2020\u2021\u20AC\u201A\u0192\u201E\u02C6\u2030\u201C\u201D\u2022]/;
 
-  if (extendedPattern.test(text) || /[\u0B80-\u0BFF][xyz{}~]|[xyz{}~][\u0B80-\u0BFF]/.test(text)) {
+  const hadLegacyGlyphs = extendedPattern.test(text);
+  if (hadLegacyGlyphs || /[\u0B80-\u0BFF][xyz{}~]|[xyz{}~][\u0B80-\u0BFF]/.test(text)) {
     for (let pass = 0; pass < 4; pass++) {
       const before = text;
 
@@ -560,7 +621,13 @@ export function repairMixedLegacyArtifacts(input: string): string {
       for (const [glyph, tamil] of Object.entries(EXTENDED_TAMIL_LIGATURE_C1_HIGH)) {
         if (!text.includes(glyph)) continue;
         const escaped = escapeRegex(glyph);
-        if (safeDirectUnicodeOrExt.has(glyph) && /[\u0B80-\u0BFF]/.test(text)) {
+        if (glyph === '\u201C') {
+          // “ is டீ only when it continues a word (…ப“ -> …படீ); an opening quote follows a space.
+          text = text.replace(/([\u0B80-\u0BFF])\u201C/g, `$1${tamil}`);
+        } else if (glyph === '\u201D') {
+          // ” is ணீ only when a letter follows (த”ß -> தணீர்); a closing quote ends the word.
+          text = text.replace(/\u201D(?=[\u0B80-\u0BFF])/g, tamil);
+        } else if (safeDirectUnicodeOrExt.has(glyph) && (opts.assumeHybrid || /[\u0B80-\u0BFF]/.test(text))) {
           text = text.replace(new RegExp(escaped, 'g'), tamil);
         } else {
           text = text.replace(new RegExp(`([\u0B80-\u0BFF])${escaped}`, 'g'), `$1${tamil}`);
@@ -581,6 +648,12 @@ export function repairMixedLegacyArtifacts(input: string): string {
       if (text === before) break;
     }
   }
+
+  if (hadLegacyGlyphs) text = restoreDroppedNuGlyph(text);
+
+  // Same font: real vowel-sign code points used where a vowel sign cannot stand.
+  // ௌ at a word start / after pulli is து (ௌறை -> துறை); ூ after pulli is டி (பட்ூயல் -> பட்டியல்).
+  text = text.replace(/(^|[\s(\u0BCD])\u0BCC/g, '$1து').replace(/\u0BCD\u0BC2/g, '\u0BCDடி');
 
   // 2. Decode genuine isolated Bamini tokens ONLY if they carry unmistakable Bamini pulli semicolons
   //    or canonical Bamini triggers — NEVER trigger on plain English words like "Original" or "Sender".

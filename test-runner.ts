@@ -458,6 +458,9 @@ import { generateTamilXlsxArrayBuffer, extractSpreadsheetTables } from './src/li
 import { extractLetterBrief, buildOfflineReturnLetterDraft } from './src/lib/replyLetterGenerator';
 import { generateTamilDocxBlob } from './src/lib/docxGenerator';
 import { runDeterministicOfflineOcr } from './src/lib/clientOcrEngine';
+import { detectRuledGrids, locateCell } from './src/lib/pdfRuledTables';
+import { fixVisualKombuOrder } from './src/lib/legacyConverters';
+import { replyFromLinesOf } from './src/lib/officialLetter';
 
 // Exact Tamil numeral decode check (no more '2100024')
 assert(
@@ -1438,8 +1441,34 @@ await (async () => {
     'Reply DOCX uses the model layout: margins, boxed ந.க.எண் line, hanging பொருள், indented body, TAU-Marutham, no header/footer'
   );
 
+  // Ruled tables: a 3x2 grid drawn with 1px lines is found from pixels alone
+  {
+    const w = 400, h = 200, data = new Uint8ClampedArray(w * h * 4).fill(255);
+    const ink = (x: number, y: number) => { const i = (y * w + x) * 4; data[i] = data[i + 1] = data[i + 2] = 0; };
+    for (const y of [20, 80, 140]) for (let x = 20; x <= 380; x++) ink(x, y);
+    for (const x of [20, 150, 380]) for (let y = 20; y <= 140; y++) ink(x, y);
+    const grids = detectRuledGrids({ width: w, height: h, data });
+    assert(
+      grids.length === 1 && grids[0].xs.length === 3 && grids[0].ys.length === 3 && JSON.stringify(locateCell(grids[0], 200, 100)) === '[1,1]',
+      'Ruled-table detector finds a drawn grid and locates a point in its cells',
+      JSON.stringify(grids.map((g) => [g.xs, g.ys]))
+    );
+  }
+
+  // Visual-order fonts store ெ/ே/ை before the consonant
+  assert(fixVisualKombuOrder('ெசயல்முைற') === 'செயல்முறை', 'Visual-order kombu is moved after its consonant', fixVisualKombuOrder('ெசயல்முைற'));
+
+  // Tesseract speckle noise: orphan vowel signs, stray quotes, lone letters, lost dot in ந.க.எண்
+  const cleaned = cleanTesseractTamil('” ் சுருக்கெழுத்து\nநக.எண் 1211\nI\n| பெறுநர் |');
+  assert(cleaned === 'சுருக்கெழுத்து\nந.க.எண் 1211\nபெறுநர்', 'On-device OCR cleanup drops scan noise', JSON.stringify(cleaned));
+
+  // Proceedings addressed to a class of offices → reply sender is the singular office
+  const proc = parseOfficialLetter('ந.க.எண். 10281/ஆ4/2026 நாள். 01.12.2026 | மாவட்டக் கல்வி அலுவலகம்,\nகடலூர்.\nபொருள்: பள்ளிக் கல்வி – விவரம் கோருதல் – சார்பு.\nவிவரம் அனுப்பி வைக்குமாறு கேட்டுக்கொள்ளப்படுகிறது.\nமாவட்டக் கல்வி அலுவலர்,\nகடலூர்.\nபெறுநர்\nதலைமையாசிரியர்கள்,\nஅரசு உயர் / மேல்நிலைப் பள்ளிகள்.');
+  const replyFrom = replyFromLinesOf(proc);
+  assert(replyFrom[0]?.startsWith('தலைமையாசிரியர்') && !replyFrom[0].includes('கள்') && /பள்ளி[^க]/.test(replyFrom.join(' ') + ' '), 'Proceedings reply: sender is the singular addressee office', JSON.stringify(replyFrom));
+
   // OCR: two address columns on one visual row are kept apart
-  const W = (text: string, x0: number, x1: number, y = 100) => ({ text, bbox: { x0, x1, y0: y, y1: y + 30 } });
+  const W =(text: string, x0: number, x1: number, y = 100) => ({ text, bbox: { x0, x1, y0: y, y1: y + 30 } });
   const laid = layoutTextFromLines([
     { words: [W('அனுப்புநர்', 100, 260)], box: { x0: 100, x1: 260, y0: 100, y1: 130 } },
     { words: [W('பெறுநர்', 1300, 1420)], box: { x0: 1300, x1: 1420, y0: 102, y1: 131 } },

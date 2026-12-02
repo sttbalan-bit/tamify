@@ -46,6 +46,13 @@ export interface OfficialLetter {
   enclosure: string;
   signatureLines: string[];
   copyTo: string[];
+  /**
+   * Proceedings (செயல்முறைகள்) layout: no அனுப்புநர் block — the office is printed beside
+   * ந.க.எண் / நாள் at the top, the officer signs at the end, and பெறுநர் lists the recipients
+   * after the signature. fromLines is then derived from the signature + office.
+   */
+  proceedings?: boolean;
+  officeLines?: string[];
 }
 
 export const emptyLetter = (): OfficialLetter => ({
@@ -76,7 +83,14 @@ const SUBJECT = /^(?:பொருள்|Sub(?:ject)?)\s*[:：.-]\s*/i;
 const REFERENCE = /^(?:பார்வை|பார்வைகள்|Ref(?:erence)?s?)\s*[:：.-]\s*/i;
 const SEPARATOR = /^[\s*\-_.=~]{5,}$/;
 const ENCLOSURE = /^(?:இணைப்பு(?:கள்)?|Encl(?:osures?)?\.?)\s*[:：.-]?\s*/i;
-const COPY_TO = /^(?:நகல்|Copy\s*to)\s*[:：.-]?\s*/i;
+// "நகல்:" / "நகல்" alone — not a sentence that starts with நகல் ("நகல் தகவலுக்காகவும்…").
+const COPY_TO = /^(?:நகல்|Copy\s*to)\s*(?:[:：.\-]+\s*|$)/i;
+const TO_ALONE = /^(?:பெறுநர்|பெறுனர்|To)\s*[:：.\-]?\s*$/i;
+const DATE_VALUE = /^(\.?\s*\d{0,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:19|20)\d{2}\.?)\s+(\S.*)$/;
+/** "(ஓம்)/- அ.இஸ்மாயில்" — the "signed" marker before the officer's name on a fair copy. */
+const SIGNED = /^\(?\s*(?:ஒ|ஓ)ம்\s*\)?\s*\/?-?/;
+const DESIGNATION =
+  /(?:அலுவலர்|ஆசிரியர்|இயக்குநர்|இயக்குனர்|ஆணையர்|செயலர்|செயலாளர்|தலைவர்|ஆட்சியர்|முதல்வர்|ஆய்வாளர்|Officer|Director|Secretary|Commissioner|Collector|Principal|Head\s*(?:master|mistress))/i;
 const CLOSING = /^(?:தங்கள்\s+(?:உண்மையுள்ள|பணிவுள்ள|நம்பிக்கையுள்ள)|இப்படிக்கு|Yours\s+(?:faithfully|sincerely))/i;
 const SUBJECT_END = /(?:சார்பு|சார்ந்து|தொடர்பாக|சம்பந்தமாக|தொடர்பு|reg(?:arding)?|Reg)\s*[.।]?\s*$/i;
 const PERSON_NAME = /^(?:திருமதி|திரு|செல்வி|செல்வன்|முனைவர்|டாக்டர்|Dr|Mr|Mrs|Ms|Miss|Thiru|Tmt|Selvi)(?:\.|\s)/i;
@@ -106,7 +120,7 @@ export function parseOfficialLetter(input: string | string[]): OfficialLetter {
   const rawLines = (Array.isArray(input) ? input : input.split(/\r?\n/)).map((l) => l.replace(/\s+$/, ''));
   const L = emptyLetter();
 
-  type Phase = 'header' | 'from' | 'to' | 'meta' | 'subject' | 'reference' | 'body' | 'closing' | 'copy';
+  type Phase = 'header' | 'from' | 'to' | 'meta' | 'subject' | 'reference' | 'body' | 'closing' | 'recipients' | 'copy';
   let phase: Phase = 'header';
   let twoColumn = false;
   let bodyStarted = false;
@@ -115,23 +129,57 @@ export function parseOfficialLetter(input: string | string[]): OfficialLetter {
     if (para.length) L.body.push(clean(para.join(' ')));
     para = [];
   };
+  // Proceedings layout: office printed beside ந.க.எண் / நாள்; recipients listed after the signature.
+  const office: string[] = [];
+  let lastWasRefDate = false;
+  let inEnclosure = false;
+  const enclItems: string[] = [];
+  let recipients: string[] | null = null;
 
-  const takeRefDate = (text: string): boolean => {
+  const isDateLine = (c: string) => /^\s*(?:நாள்|தேதி|Date)\s*[:：.]/i.test(c);
+  const takeRefDate = (fullText: string, parts: string[] = [fullText]): boolean => {
+    let text = fullText;
+    // "ந.க.எண்… | முதன்மைக் கல்வி அலுவலகம்," — the other cells are the issuing office.
+    if (parts.length > 1) {
+      const isMeta = (c: string) => REF_NO.test(c) || isDateLine(c);
+      if (parts.some(isMeta)) {
+        const others = nonEmpty(parts.filter((c) => !isMeta(c)));
+        if (others.length && !L.subject && !bodyStarted) office.push(...others);
+        text = nonEmpty(parts.filter(isMeta)).join(' ');
+      }
+    }
     let hit = false;
     const refM = text.match(REF_NO);
     if (refM) {
       const after = text.slice((refM.index ?? 0) + refM[0].length);
       const dateIdx = after.search(DATE_LABEL);
-      L.refNo = clean(dateIdx >= 0 ? after.slice(0, dateIdx) : after).replace(/[,;]$/, '');
+      let ref = clean(dateIdx >= 0 ? after.slice(0, dateIdx) : after).replace(/[,;]$/, '');
+      // "10281/ஆ4 /2026 மாவட்டக் கல்வி அலுவலகம்" (no column gap): the office follows the year.
+      const tail = ref.match(/^(.*?\/\s*(?:19|20)\d{2})\s+(\S.*)$/);
+      if (tail && /[஀-௿]{3}/.test(tail[2]) && !L.subject && !bodyStarted) {
+        ref = tail[1];
+        office.push(clean(tail[2]));
+      }
+      L.refNo = ref;
       hit = true;
     }
     const dateM = text.match(new RegExp(`(?:^|[\\s|,;])${DATE_LABEL.source}(.+)$`, 'i'));
     if (dateM && (refM || /^\s*(?:நாள்|தேதி|Date)/i.test(text))) {
-      L.date = clean(dateM[1]).replace(/[|]/g, '').trim();
+      let date = clean(dateM[1]).replace(/[|]/g, '').trim();
+      const tail = date.match(DATE_VALUE);
+      if (tail && /[஀-௿(]/.test(tail[2]) && !L.subject && !bodyStarted) {
+        date = tail[1];
+        office.push(clean(tail[2]));
+      }
+      L.date = date;
       hit = true;
     }
     return hit;
   };
+
+  /** Signature cells beside enclosure items: designations and the signed name, not scribbles. */
+  const signatureCell = (c: string) => DESIGNATION.test(c) || SIGNED.test(c) || PERSON_NAME.test(c);
+  const pushSignature = (c: string) => L.signatureLines.push(...c.split(/(?<=,)\s+/).map(clean).filter(Boolean));
 
   for (let i = 0; i < rawLines.length; i++) {
     const raw = rawLines[i];
@@ -205,8 +253,19 @@ export function parseOfficialLetter(input: string | string[]): OfficialLetter {
         continue;
       }
       // பார்வை / பொருள் lines often quote another letter's ந.க.எண் — check them first.
-      if (!SUBJECT.test(text) && !REFERENCE.test(text) && phase !== 'reference' && (REF_NO.test(text) || /^(?:நாள்|தேதி|Date)\s*[:：.]/i.test(text))) {
-        if (takeRefDate(text)) continue;
+      if (!SUBJECT.test(text) && !REFERENCE.test(text) && phase !== 'reference' && (REF_NO.test(text) || parts.some(isDateLine))) {
+        if (takeRefDate(text, parts)) {
+          lastWasRefDate = true;
+          continue;
+        }
+      }
+      const afterRefDate = lastWasRefDate;
+      lastWasRefDate = false;
+      // Proceedings header: short place line under the office ("கடலூர்.").
+      if (afterRefDate && office.length && !L.subject && !L.references.length && !L.salutation && parts.length === 1 && text.length <= 30 && !SALUTATION.test(text)) {
+        office.push(text);
+        lastWasRefDate = true;
+        continue;
       }
       if (SALUTATION.test(text) && !L.salutation) {
         L.salutation = text;
@@ -251,10 +310,26 @@ export function parseOfficialLetter(input: string | string[]): OfficialLetter {
         continue;
       }
       if (SEPARATOR.test(text)) continue;
+      if (TO_ALONE.test(text) && (L.body.length || para.length)) {
+        flushPara();
+        recipients = L.toLines.length ? L.copyTo : L.toLines;
+        phase = 'recipients';
+        continue;
+      }
       if (ENCLOSURE.test(parts[0] || text)) {
         flushPara();
+        const label = clean((parts[0] || text).replace(ENCLOSURE, ''));
+        const after = nonEmpty(parts.slice(1));
+        // "இணைப்பு:" on its own line, followed by numbered items (signature may sit beside them).
+        if ((!label && (!after.length || after.every(signatureCell))) || /^\d+[.)]/.test(label)) {
+          inEnclosure = true;
+          if (label) enclItems.push(label);
+          after.filter(signatureCell).forEach(pushSignature);
+          phase = 'closing';
+          continue;
+        }
         let rest = parts.slice(1);
-        L.enclosure = clean((parts[0] || text).replace(ENCLOSURE, ''));
+        L.enclosure = label;
         if (!L.enclosure && rest.length) {
           L.enclosure = rest[0];
           rest = rest.slice(1);
@@ -286,7 +361,31 @@ export function parseOfficialLetter(input: string | string[]): OfficialLetter {
     }
 
     if (phase === 'closing') {
-      if (blank) continue;
+      if (blank) {
+        if (inEnclosure && enclItems.length) inEnclosure = false;
+        continue;
+      }
+      if (TO_ALONE.test(text)) {
+        recipients = L.toLines.length ? L.copyTo : L.toLines;
+        phase = 'recipients';
+        continue;
+      }
+      if (inEnclosure) {
+        const left = parts[0] || text;
+        const right = nonEmpty(parts.slice(1));
+        if (/^\d+[.)]/.test(left)) {
+          enclItems.push(left);
+          right.filter(signatureCell).forEach(pushSignature);
+          continue;
+        }
+        // Wrapped item ("ந.க.எண். 14966 / அ5 /2025 நாள். 21.11.2026 | (ஓம்)/- அ.இஸ்மாயில்").
+        if (enclItems.length && left && (REF_NO.test(left) || isDateLine(left) || (parts.length > 1 && !signatureCell(left)))) {
+          enclItems[enclItems.length - 1] = clean(`${enclItems[enclItems.length - 1]} ${left}`);
+          right.filter(signatureCell).forEach(pushSignature);
+          continue;
+        }
+        inEnclosure = false;
+      }
       if (COPY_TO.test(text)) {
         phase = 'copy';
         const c = text.replace(COPY_TO, '');
@@ -304,11 +403,24 @@ export function parseOfficialLetter(input: string | string[]): OfficialLetter {
       continue;
     }
 
+    if (phase === 'recipients') {
+      if (blank) continue;
+      if (COPY_TO.test(text)) {
+        phase = 'copy';
+        const c = text.replace(COPY_TO, '');
+        if (c) L.copyTo.push(c);
+        continue;
+      }
+      recipients!.push(text);
+      continue;
+    }
+
     if (phase === 'copy') {
       if (!blank) L.copyTo.push(text.replace(/^\d+[.)]\s*/, (m) => m));
     }
   }
   flushPara();
+  if (enclItems.length) L.enclosure = enclItems.map(clean).join('; ');
 
   // No enclosure / closing marker: trailing short lines of the body are the signature block.
   if (!L.signatureLines.length && L.body.length > 1) {
@@ -324,7 +436,49 @@ export function parseOfficialLetter(input: string | string[]): OfficialLetter {
   L.fromLines = L.fromLines.map(clean).filter(Boolean);
   L.toLines = L.toLines.map(clean).filter(Boolean);
   L.signatureLines = L.signatureLines.map(clean).filter((s) => s && s !== ',' && s !== '.');
+
+  // Proceedings: the sender is the signing officer at the office printed in the header.
+  if (!L.fromLines.length && (office.length || (recipients === L.toLines && L.toLines.length && L.signatureLines.length))) {
+    L.proceedings = true;
+    L.officeLines = office.map(clean).filter(Boolean);
+    L.fromLines = senderAddressFrom(L.signatureLines, L.officeLines);
+  }
   return L;
+}
+
+/**
+ * Postal address of a proceedings' issuer: the designation from the signature block, then the
+ * office lines from the header. "(இடைநிலை)" qualifiers join the line before them.
+ */
+export function senderAddressFrom(signature: string[], office: string[]): string[] {
+  const sig = signature.map(clean).filter((l) => l && !PERSON_NAME.test(l) && !SIGNED.test(l));
+  const officeL = office
+    .map(clean)
+    .filter(Boolean)
+    .reduce<string[]>((acc, l) => {
+      if (/^\(/.test(l) && acc.length) acc[acc.length - 1] = `${acc[acc.length - 1].replace(/[,.]+$/, '')} ${l}`;
+      else acc.push(l);
+      return acc;
+    }, []);
+  if (!officeL.length) return sig;
+  const designation = sig.find((l) => DESIGNATION.test(l));
+  const lines = designation ? [designation, ...officeL] : officeL;
+  return lines.map((l, i) => {
+    const base = l.replace(/[,.]+$/, '');
+    return i === lines.length - 1 ? `${base}.` : `${base},`;
+  });
+}
+
+/**
+ * Our அனுப்புநர் when replying. A normal letter's பெறுநர் is us. A proceedings addressed to
+ * several numbered offices does not say which one we are (the user's saved address is used);
+ * one addressed to a class ("தலைமையாசிரியர்கள், … பள்ளிகள்") gives our post in the singular.
+ */
+export function replyFromLinesOf(incoming: OfficialLetter): string[] {
+  const to = incoming.toLines;
+  if (!incoming.proceedings) return to;
+  if (to.filter((l) => /^\d+[.)]/.test(l)).length >= 2) return [];
+  return to.map((l) => l.replace(/ர்கள்(?=[\s,.]|$)/g, 'ர்').replace(/([ிை])கள்(?=[\s,.]|$)/g, '$1'));
 }
 
 /* ------------------------------------------------------------------ */
@@ -393,49 +547,79 @@ export function replySubject(subject: string, english = false): string {
 
 /** Core topic of a subject, for use inside the body sentence. */
 export function subjectCore(subject: string): string {
+  const VERB = String.raw`(?:அனுப்புதல்|அனுப்பக்\s*கோருதல்|கோருதல்|கோரப்பட்டமை|கோரப்படுதல்|சமர்ப்பித்தல்|தெரிவித்தல்|வழங்குதல்)`;
+  // Procedure-only segments ("விவரம் தெரிவித்தல்", "தொடர்பாக") say nothing about the topic.
+  const procedureOnly = new RegExp(String.raw`^(?:(?:விவரம்|விவரங்கள்|அறிக்கை)\s*)?(?:${VERB}|சார்பு|சார்ந்து|தொடர்பாக|சம்பந்தமாக|reg\.?)$`, 'i');
   const segs = clean(subject)
     .replace(/[.।]\s*$/, '')
-    .split(/\s+[-–—]\s+/)
-    .map((x) => x.trim())
-    .filter((x) => x && !/^(?:சார்பு|சார்ந்து|தொடர்பாக|சம்பந்தமாக|reg\.?)$/i.test(x));
+    .split(/\s+[-–—]\s*|\s*[-–—]\s+/)
+    .map((x) => x.trim().replace(/[.।]$/, ''))
+    .filter((x) => x && !procedureOnly.test(x));
   let core = segs[segs.length - 1] || clean(subject);
-  core = core.replace(
-    /\s*(?:விவரம்\s*)?(?:அனுப்புதல்|அனுப்பக்\s*கோருதல்|கோருதல்|சமர்ப்பித்தல்|தெரிவித்தல்|வழங்குதல்)$/,
-    (m) => (/விவரம்/.test(m) ? ' விவரம்' : '')
-  );
+  core = core.replace(new RegExp(String.raw`\s*(?:விவரம்\s*)?${VERB}$`), (m) => (/விவரம்/.test(m) ? ' விவரம்' : ''));
   return core.trim();
+}
+
+/** A circular without பொருள் usually names its programme in quotes: “மகிழ்வுடன் முன்னேறு”. */
+function quotedTopic(body: string[]): string {
+  const m = body.join(' ').match(/[“"]([^”"]{3,60})[”"]/);
+  return m ? `“${clean(m[1])}”` : '';
 }
 
 export function composeReply(incoming: OfficialLetter, o: ReplyComposeOptions): OfficialLetter {
   const lines = (s?: string) => (s || '').split(/\r?\n/).map(clean).filter(Boolean);
-  const fromLines = lines(o.fromAddress).length ? lines(o.fromAddress) : incoming.toLines;
-  const toLines = lines(o.toAddress).length ? lines(o.toAddress) : incoming.fromLines;
+  // Derived address blocks get the model's punctuation (comma per line, full stop at the end);
+  // what the user typed is kept as typed.
+  const punctuate = (ls: string[]) =>
+    ls.map((l, i) => {
+      const base = clean(l).replace(/[,.]+$/, '');
+      return i === ls.length - 1 ? `${base}.` : `${base},`;
+    });
+  const fromLines = lines(o.fromAddress).length ? lines(o.fromAddress) : punctuate(replyFromLinesOf(incoming));
+  const toLines = lines(o.toAddress).length ? lines(o.toAddress) : punctuate(incoming.fromLines);
   const senderPost = postOf(incoming.fromLines) || postOf(toLines);
-  const core = subjectCore(incoming.subject) || (o.english ? 'the matter cited' : 'பார்வையில் கண்ட பொருள்');
+  const quoted = incoming.subject ? '' : quotedTopic(incoming.body);
+  const core = subjectCore(incoming.subject) || quoted || (o.english ? 'the matter cited' : 'பார்வையில் கண்ட பொருள்');
 
+  // A proceedings is cited as செயல்முறைகள், with the orders it builds on (its பார்வை, and
+  // proceedings forwarded as இணைப்பு) listed before it, oldest first.
+  const proc = Boolean(incoming.proceedings);
   const references: string[] = [];
+  if (proc) {
+    const forwarded = (incoming.enclosure || '')
+      .split(/;\s*/)
+      .filter((e) => REF_NO.test(e))
+      .map((e) => e.replace(/^\d+[.)]\s*/, ''));
+    references.push(...incoming.references.map((r) => r.replace(/^\d+[.)]\s*/, '')), ...forwarded);
+  }
   if (incoming.refNo || incoming.date) {
     references.push(
       o.english
-        ? `${senderPost ? `${senderPost}'s` : 'Your'} letter Rc.No. ${incoming.refNo || '—'}${incoming.date ? ` dated ${incoming.date}` : ''}`
-        : `${senderPost ? tamilGenitive(senderPost) + ' ' : 'தங்களின் '}கடித ந.க.எண். ${incoming.refNo || '—'}${incoming.date ? ` நாள் ${incoming.date}` : ''}`
+        ? `${senderPost ? `${senderPost}'s` : 'Your'} ${proc ? 'proceedings' : 'letter'} Rc.No. ${incoming.refNo || '—'}${incoming.date ? ` dated ${incoming.date}` : ''}`
+        : `${senderPost ? tamilGenitive(senderPost) + ' ' : 'தங்களின் '}${proc ? 'செயல்முறைகள்' : 'கடித'} ந.க.எண். ${incoming.refNo || '—'}${incoming.date ? ` நாள் ${incoming.date}` : ''}`
     );
   }
 
+  // "பார்வையில் காணும் கடிதத்தின்படி" — or "பார்வை 2-ல் காணும் செயல்முறைகளின்படி" when several are cited.
+  const seen = references.length > 1 ? `பார்வை ${references.length}-ல் காணும்` : 'பார்வையில் காணும்';
+  const docNoun = proc ? 'செயல்முறைகள்' : 'கடிதம்';
+  const perDoc = proc ? 'செயல்முறைகளின்படி' : 'கடிதத்தின்படி';
+  const onDoc = proc ? 'செயல்முறைகளின்' : 'கடிதத்தின்';
+  const enDoc = proc ? 'proceedings' : 'letter';
   const isDocNoun = /(?:விவரம்|விவரங்கள்|பட்டியல்|அறிக்கை|படிவம்|சான்று|சான்றிதழ்|கருத்துரு|அட்டவணை)$/.test(core);
   const ta: Record<LetterStance, string> = {
-    SUBMIT_DETAILS: `பார்வையில் காணும் கடிதத்தின்படி, ${core}${isDocNoun ? '' : ' தொடர்பான விவரங்கள்'} இத்துடன் இணைக்கப்பட்டு தங்களுக்குப் பணிந்து அனுப்பப்படுகிறது.`,
-    ACKNOWLEDGE_REVIEW: `பார்வையில் காணும் கடிதம் பெறப்பட்டது. ${core} தொடர்பாக உரிய நடவடிக்கை மேற்கொள்ளப்பட்டு வருகிறது என்பதைப் பணிவுடன் தெரிவித்துக்கொள்கிறேன்.`,
-    APPROVE: `பார்வையில் காணும் கடிதம் மற்றும் இணைப்புகள் பரிசீலிக்கப்பட்டு, ${core} தொடர்பான கோரிக்கைக்கு ஒப்புதல் அளிக்கப்படுகிறது. அதன்படி உரிய மேல் நடவடிக்கை மேற்கொள்ளுமாறு கேட்டுக்கொள்ளப்படுகிறது.`,
-    REQUEST_CLARIFICATION: `பார்வையில் காணும் கடிதத்தின் மீது மேல் நடவடிக்கை மேற்கொள்ள, ${core} தொடர்பான கூடுதல் விவரங்கள் மற்றும் சான்றுகளை விரைவில் அனுப்பி வைக்குமாறு பணிவுடன் கேட்டுக்கொள்ளப்படுகிறது.`,
-    DECLINE: `பார்வையில் காணும் கடிதம் நடைமுறையில் உள்ள விதிகளின்படி ஆய்வு செய்யப்பட்டது. ${core} தொடர்பான கோரிக்கையைத் தற்போதைய விதிமுறைகளின்படி ஏற்க இயலாது என்பதைப் பணிவுடன் தெரிவித்துக்கொள்கிறேன்.`
+    SUBMIT_DETAILS: `${seen} ${perDoc}, ${core}${isDocNoun ? '' : ' தொடர்பான விவரங்கள்'} இத்துடன் இணைக்கப்பட்டு தங்களுக்குப் பணிந்து அனுப்பப்படுகிறது.`,
+    ACKNOWLEDGE_REVIEW: `${seen} ${docNoun} பெறப்பட்டது. ${core} தொடர்பாக உரிய நடவடிக்கை மேற்கொள்ளப்பட்டு வருகிறது என்பதைப் பணிவுடன் தெரிவித்துக்கொள்கிறேன்.`,
+    APPROVE: `${seen} ${docNoun} மற்றும் இணைப்புகள் பரிசீலிக்கப்பட்டு, ${core} தொடர்பான கோரிக்கைக்கு ஒப்புதல் அளிக்கப்படுகிறது. அதன்படி உரிய மேல் நடவடிக்கை மேற்கொள்ளுமாறு கேட்டுக்கொள்ளப்படுகிறது.`,
+    REQUEST_CLARIFICATION: `${seen} ${onDoc} மீது மேல் நடவடிக்கை மேற்கொள்ள, ${core} தொடர்பான கூடுதல் விவரங்கள் மற்றும் சான்றுகளை விரைவில் அனுப்பி வைக்குமாறு பணிவுடன் கேட்டுக்கொள்ளப்படுகிறது.`,
+    DECLINE: `${seen} ${docNoun} நடைமுறையில் உள்ள விதிகளின்படி ஆய்வு செய்யப்பட்டது. ${core} தொடர்பான கோரிக்கையைத் தற்போதைய விதிமுறைகளின்படி ஏற்க இயலாது என்பதைப் பணிவுடன் தெரிவித்துக்கொள்கிறேன்.`
   };
   const en: Record<LetterStance, string> = {
-    SUBMIT_DETAILS: `As called for in the letter cited, the details regarding ${core} are enclosed herewith and submitted for your kind perusal.`,
-    ACKNOWLEDGE_REVIEW: `The letter cited has been received. Necessary action regarding ${core} is being taken, and the outcome will be reported in due course.`,
-    APPROVE: `The letter cited and its enclosures have been examined, and the request regarding ${core} is approved. Further action may be taken accordingly.`,
-    REQUEST_CLARIFICATION: `To proceed on the letter cited, further details and supporting documents regarding ${core} are requested at the earliest.`,
-    DECLINE: `The letter cited has been examined under the rules in force. The request regarding ${core} cannot be acceded to at present.`
+    SUBMIT_DETAILS: `As called for in the ${enDoc} cited, the details regarding ${core} are enclosed herewith and submitted for your kind perusal.`,
+    ACKNOWLEDGE_REVIEW: `The ${enDoc} cited has been received. Necessary action regarding ${core} is being taken, and the outcome will be reported in due course.`,
+    APPROVE: `The ${enDoc} cited and its enclosures have been examined, and the request regarding ${core} is approved. Further action may be taken accordingly.`,
+    REQUEST_CLARIFICATION: `To proceed on the ${enDoc} cited, further details and supporting documents regarding ${core} are requested at the earliest.`,
+    DECLINE: `The ${enDoc} cited has been examined under the rules in force. The request regarding ${core} cannot be acceded to at present.`
   };
 
   const body = o.bodyOverride?.length ? o.bodyOverride.map(clean).filter(Boolean) : [(o.english ? en : ta)[o.stance]];
@@ -447,7 +631,13 @@ export function composeReply(incoming: OfficialLetter, o: ReplyComposeOptions): 
     refNo: (o.refNo || '').replace(REF_NO, '').trim(),
     date: o.date || todayDMY(),
     salutation: o.english ? 'Sir,' : 'ஐயா,',
-    subject: o.subjectOverride?.trim() || replySubject(incoming.subject, o.english),
+    subject:
+      o.subjectOverride?.trim() ||
+      (quoted
+        ? o.english
+          ? `${quoted} – Details submitted – Reg.`
+          : `${quoted} – விவரம் அனுப்புதல் – சார்பு.`
+        : replySubject(incoming.subject, o.english)),
     references,
     body,
     enclosure: o.enclosure?.trim() || '',

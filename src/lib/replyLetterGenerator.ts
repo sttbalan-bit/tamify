@@ -13,7 +13,8 @@ import {
   emptyLetter,
   formatOfficialLetter,
   parseOfficialLetter,
-  postOf
+  postOf,
+  replyFromLinesOf
 } from './officialLetter';
 
 export type ReplyStance =
@@ -123,11 +124,14 @@ export function extractLetterBrief(result: OCRProcessResult): ExtractedLetterBri
       originalRecipient || (result.metadata?.department ? cleanText(result.metadata.department) : '') || 'தொடர்புடைய அலுவலர்',
     referenceNumber: letter.refNo || referenceNumber || 'முந்தைய கடிதம்',
     letterDate: letter.date || letterDate,
-    subject: subject || result.metadata?.documentTitle || 'கடிதப் பொருள்',
+    // No பொருள் in the letter: leave it empty (not the file name) so the reply can name the
+    // circular's quoted topic instead; the field is editable.
+    subject: subject || '',
     referenceLine,
     coreRequestSummary: letter.body[0]?.slice(0, 220) || coreRequestSummary,
     senderLines: letter.fromLines,
-    recipientLines: letter.toLines,
+    // Our side of the reply (empty when a proceedings went to several offices: use the saved address).
+    recipientLines: replyFromLinesOf(letter),
     letter
   };
 }

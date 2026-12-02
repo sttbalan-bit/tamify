@@ -130,7 +130,24 @@ export function cleanTesseractTamil(text: string): string {
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .split('\n')
-    .map((l) => l.trim())
+    .map((l) =>
+      l
+        .trim()
+        // Vowel signs / pulli with no consonant before them are speckle noise ("|்", "் சுருக்கெழுத்து").
+        .replace(/(^|[^க-ஹா-்ௗ])[ா-்ௗ]+/g, '$1')
+        // Stray quote marks before the first word, empty column cells at the ends.
+        .replace(/^[”“"'‘’`,]+\s*/, '')
+        .replace(/(?:\s*\|)+\s*$/, '')
+        .replace(/^\s*(?:\|\s*)+/, '')
+        .replace(/\|\s*(?=\|)/g, '')
+        // Common misread of ந.க.எண் (the first full stop is lost).
+        .replace(/(^|[^஀-௿])நக\.\s*எண்/g, '$1ந.க.எண்')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trim()
+    )
+    // A line that is a single Latin letter or only punctuation is scan noise.
+    .filter((l) => !/^(?:[A-Za-z]|[^\p{L}\p{N}]+)$/u.test(l))
     .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }

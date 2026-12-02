@@ -1,6 +1,12 @@
 import { assessTamilTextIntegrity } from './tamilTextIntegrity';
 import type { EncodingType, TableBlock } from '../types';
-import { convertLegacyToUnicode, repairMixedLegacyArtifacts } from './legacyConverters';
+import {
+  convertLegacyToUnicode,
+  fixVisualKombuOrder,
+  looksLikeVisualKombuOrder,
+  repairMixedLegacyArtifacts
+} from './legacyConverters';
+import { detectRuledGrids, locateCell, rowSpans, type PixelImage, type RuledGrid } from './pdfRuledTables';
 
 export interface PdfRenderedPageImage {
   pageNumber: number;
@@ -39,6 +45,11 @@ interface ClusteredRow {
   plainText: string;
   continuationOfColIdx?: number;
 }
+
+/** Set per page while extracting: the page's fonts store ெ/ே/ை before their consonant. */
+let visualKombuOrder = false;
+/** Set per page: the page's font mixes real Tamil Unicode with C1/Latin-1 ligature slots. */
+let hybridLegacyFont = false;
 
 let pdfjsModulePromise: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | null = null;
 
@@ -145,11 +156,11 @@ function decodeCellRuns(runs: PositionedGlyphRun[], rowHeight: number): string {
       if (seg.enc && seg.enc !== 'UNICODE') {
         return convertLegacyToUnicode(seg.text, seg.enc);
       }
-      return seg.text;
+      return visualKombuOrder ? fixVisualKombuOrder(seg.text) : seg.text;
     })
     .join('');
 
-  return repairMixedLegacyArtifacts(combined).replace(/\s+/g, ' ').trim();
+  return repairMixedLegacyArtifacts(combined, { assumeHybrid: hybridLegacyFont }).replace(/\s+/g, ' ').trim();
 }
 
 function clusterItemsIntoRows(items: PositionedGlyphRun[]): ClusteredRow[] {
@@ -741,7 +752,7 @@ function decodeRunGroupText(groupRuns: PositionedGlyphRun[]): string {
     if (bufEncoding && bufEncoding !== 'UNICODE' && bufEncoding !== 'AUTO_DETECT') {
       parts.push(convertLegacyToUnicode(buf, bufEncoding));
     } else {
-      parts.push(buf);
+      parts.push(visualKombuOrder ? fixVisualKombuOrder(buf) : buf);
     }
     buf = '';
   };
@@ -767,7 +778,7 @@ function decodeRunGroupText(groupRuns: PositionedGlyphRun[]): string {
   }
   flushBuf();
 
-  return repairMixedLegacyArtifacts(parts.join('')).replace(/\s+/g, ' ').trim();
+  return repairMixedLegacyArtifacts(parts.join(''), { assumeHybrid: hybridLegacyFont }).replace(/\s+/g, ' ').trim();
 }
 
 function groupRunsIntoVisualLines(runs: PositionedGlyphRun[]): GridVisualLine[] {
@@ -1387,6 +1398,148 @@ function tryExtractDenseGridPage(
   };
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Ruled (bordered) tables                                             */
+/* ------------------------------------------------------------------ */
+
+const RULED_RENDER_SCALE = 2;
+const MAX_RULED_PAGES = 80;
+
+type RuledSegment =
+  | { kind: 'prose'; runs: PositionedGlyphRun[] }
+  | { kind: 'table'; rows: string[][]; ncols: number };
+
+/** Text of one cell: runs grouped into visual lines (top to bottom), decoded, joined. */
+function decodeMultiLineCell(runs: PositionedGlyphRun[]): string {
+  if (!runs.length) return '';
+  const sorted = [...runs].sort((a, b) => b.y - a.y || a.x - b.x);
+  const lines: PositionedGlyphRun[][] = [];
+  for (const r of sorted) {
+    const line = lines[lines.length - 1];
+    const tol = Math.max(1.5, 0.5 * Math.max(r.height, line?.[0]?.height || 0));
+    if (line && Math.abs(line[0].y - r.y) <= tol) line.push(r);
+    else lines.push([r]);
+  }
+  return lines
+    .map((l) => {
+      const byX = l.sort((a, b) => a.x - b.x);
+      const h = byX.reduce((s, r) => s + r.height, 0) / byX.length;
+      return decodeCellRuns(byX, h);
+    })
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function renderPageBitmap(page: any): Promise<{ img: PixelImage; viewport: any } | null> {
+  if (typeof document === 'undefined') return null;
+  const viewport = page.getViewport({ scale: RULED_RENDER_SCALE });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(viewport.width));
+  canvas.height = Math.max(1, Math.floor(viewport.height));
+  const ctx = canvas.getContext('2d', { willReadFrequently: true } as any) as CanvasRenderingContext2D | null;
+  if (!ctx) return null;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext: ctx, viewport }).promise;
+  const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  canvas.width = 0;
+  canvas.height = 0;
+  return { img: { data: id.data, width: id.width, height: id.height }, viewport };
+}
+
+/**
+ * Splits a page into prose and bordered-table segments (top to bottom) using the drawn cell
+ * borders. Returns null when the page has no ruled table (or bitmaps are unavailable).
+ */
+async function tryRuledTablesPage(page: any, runs: PositionedGlyphRun[]): Promise<RuledSegment[] | null> {
+  if (runs.length < 6) return null;
+  let rendered: { img: PixelImage; viewport: any } | null = null;
+  try {
+    rendered = await renderPageBitmap(page);
+  } catch {
+    return null;
+  }
+  if (!rendered) return null;
+  const grids: RuledGrid[] = detectRuledGrids(rendered.img);
+  if (!grids.length) return null;
+
+  const { viewport } = rendered;
+  const located = runs.map((run) => {
+    const [px, py] = viewport.convertToViewportPoint(run.x + Math.min(2, run.width / 2), run.y + run.height * 0.3);
+    return { run, px, py };
+  });
+
+  const segments: Array<RuledSegment & { top: number }> = [];
+  const buckets = grids.map(() => new Map<string, PositionedGlyphRun[]>());
+  const prose: Array<{ run: PositionedGlyphRun; py: number }> = [];
+
+  for (const it of located) {
+    let placed = false;
+    for (let g = 0; g < grids.length && !placed; g++) {
+      const loc = locateCell(grids[g], it.px, it.py);
+      if (!loc) continue;
+      const key = `${loc[0]}:${loc[1]}`;
+      const list = buckets[g].get(key) || [];
+      list.push(it.run);
+      buckets[g].set(key, list);
+      placed = true;
+    }
+    if (!placed) prose.push({ run: it.run, py: it.py });
+  }
+
+  grids.forEach((grid, g) => {
+    const ncols = grid.xs.length - 1;
+    const rows: string[][] = [];
+    for (let r = 0; r < grid.ys.length - 1; r++) {
+      const row = new Array(ncols).fill('');
+      for (const [start] of rowSpans(grid, r)) {
+        row[start] = decodeMultiLineCell(buckets[g].get(`${r}:${start}`) || []);
+      }
+      if (row.some((c) => c)) rows.push(row);
+    }
+    if (rows.length) segments.push({ kind: 'table', rows, ncols, top: grid.bbox.y1 });
+  });
+  if (!segments.length) return null;
+
+  // Prose between / around the tables keeps its vertical position.
+  const bounds = [-Infinity, ...grids.map((gr) => gr.bbox.y1), Infinity];
+  for (let i = 0; i < bounds.length - 1; i++) {
+    const part = prose.filter((it) => it.py >= bounds[i] && it.py < bounds[i + 1]).map((it) => it.run);
+    if (part.length) segments.push({ kind: 'prose', runs: part, top: i === 0 ? -1 : bounds[i] + 0.5 });
+  }
+  segments.sort((a, b) => a.top - b.top);
+  return segments.map(({ top: _top, ...seg }) => seg as RuledSegment);
+}
+
+const headerKeyOf = (cells: string[]) => cells.filter(Boolean).join('|').replace(/\s+/g, '');
+
+/** Caption rows (one merged cell), header row, then body. Data rows start with a serial number. */
+function splitRuledRows(rows: string[][], ncols: number): { caption: string[]; header: string[] | null; body: string[][] } {
+  const serial = (c: string) => /^\(?\d+\s*(?:\(?[a-zA-Z]\)?)?[.)]?$/.test(c.trim());
+  const minHeaderCells = Math.max(2, Math.ceil(ncols * 0.5));
+  let h = -1;
+  for (let i = 0; i < rows.length; i++) {
+    const filled = rows[i].filter(Boolean).length;
+    if (serial(rows[i][0] || '')) break;
+    if (filled >= minHeaderCells) {
+      h = i;
+      break;
+    }
+    if (filled > 1) break;
+  }
+  if (h < 0) return { caption: [], header: null, body: rows };
+  return {
+    caption: rows.slice(0, h).map((r) => r.filter(Boolean).join(' ')),
+    header: rows[h],
+    body: rows.slice(h + 1)
+  };
+}
+
+const isPageNumberLine = (l: string) => /^[\s.\-–—]*\d{1,3}[\s.\-–—]*$/.test(l) || /^page\s*\d+/i.test(l.trim());
+
 export async function extractPdfFromBytes(
   bytes: Uint8Array,
   options: { renderScannedPages?: boolean; maxScannedPages?: number } = {}
@@ -1408,6 +1561,8 @@ export async function extractPdfFromBytes(
   const pageContinuesTable: boolean[] = [];
   const allTables: TableBlock[] = [];
   let masterGrid: MasterGridState | null = null;
+  let lastRuled: { table: TableBlock; headerKey: string; ncols: number } | null = null;
+  let prevPageVisual = false;
 
   try {
     for (let p = 1; p <= pageCount; p++) {
@@ -1462,6 +1617,61 @@ export async function extractPdfFromBytes(
         pendingSpaceGap = false;
       }
 
+      const pageVisual = looksLikeVisualKombuOrder(runs.map((r) => r.text));
+      hybridLegacyFont =
+        hybridLegacyFont ||
+        runs.filter((r) => /[\u0B80-\u0BFF]/.test(r.text) && /[\u007F-\u00EE]/.test(r.text)).length >= 3;
+      visualKombuOrder = pageVisual || prevPageVisual;
+      prevPageVisual = visualKombuOrder;
+
+      const ruledSegments = p <= MAX_RULED_PAGES ? await tryRuledTablesPage(page, runs) : null;
+      if (ruledSegments) {
+        visualKombuOrder = pageVisual || prevPageVisual;
+        const pageLines: string[] = [];
+        let pageStartsWithContinuation = false;
+        let sawContent = false;
+        for (const seg of ruledSegments) {
+          if (seg.kind === 'prose') {
+            const clustered = clusterItemsIntoRows(seg.runs);
+            const built = buildPageLinesAndTables(clustered, p, allTables.length);
+            const meaningful = built.pageLines.filter((l) => l.trim() && !isPageNumberLine(l));
+            if (!meaningful.length) continue;
+            allTables.push(...built.pageTables);
+            pageLines.push(...built.pageLines);
+            sawContent = true;
+            lastRuled = null;
+            continue;
+          }
+          const { caption, header, body } = splitRuledRows(seg.rows, seg.ncols);
+          const headerKey = header ? headerKeyOf(header) : '';
+          const continues =
+            lastRuled !== null && lastRuled.ncols === seg.ncols && (!header || headerKey === lastRuled.headerKey) && !caption.length;
+          const newRows = body.filter((r) => !lastRuled || headerKeyOf(r) !== lastRuled.headerKey).filter((r) => headerKeyOf(r) !== headerKey);
+          if (continues && lastRuled) {
+            lastRuled.table.rows.push(...newRows);
+            if (!sawContent) pageStartsWithContinuation = true;
+          } else {
+            const table: TableBlock = {
+              id: `pdf-ruled-p${p}-t${allTables.length + 1}`,
+              headers: header || new Array(seg.ncols).fill('').map((_, i) => `Column_${i + 1}`),
+              rows: header ? newRows : seg.rows,
+              caption: caption.length ? caption.join(' ') : undefined
+            };
+            allTables.push(table);
+            lastRuled = { table, headerKey: headerKey || headerKeyOf(table.headers), ncols: seg.ncols };
+            if (caption.length) pageLines.push(...caption);
+            if (header) pageLines.push(header.join(' | '));
+          }
+          pageLines.push(...(continues ? newRows : header ? newRows : seg.rows).map((r) => r.join(' | ')));
+          sawContent = true;
+        }
+        masterGrid = null;
+        pageTexts.push(pageLines.join('\n').trim());
+        pageContinuesTable.push(pageStartsWithContinuation);
+        continue;
+      }
+      lastRuled = null;
+
       const denseGridAttempt = tryExtractDenseGridPage(runs, p, allTables.length, masterGrid);
       if (denseGridAttempt.handled) {
         masterGrid = denseGridAttempt.updatedMasterGrid;
@@ -1513,6 +1723,8 @@ export async function extractPdfFromBytes(
       pageTexts,
     };
   } finally {
+    visualKombuOrder = false;
+    hybridLegacyFont = false;
     try {
       if (typeof (pdfDoc as any).destroy === 'function') {
         await (pdfDoc as any).destroy();
