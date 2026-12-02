@@ -7,3 +7,6 @@ coverage/
 .env*
 !.env.example
 __pycache__/
+
+# Copied from node_modules by scripts/copy-ocr-assets.mjs
+public/tesseract/

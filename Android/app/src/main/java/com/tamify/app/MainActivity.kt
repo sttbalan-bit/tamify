@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.speech.RecognizerIntent
 import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
@@ -29,6 +30,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.webkit.WebViewAssetLoader
 import com.google.android.material.snackbar.Snackbar
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
@@ -37,6 +39,10 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var bridge: TamifyBridge
+    private lateinit var pdfReaderManager: PdfReaderManager
+    private lateinit var readerBridge: ReaderBridge
+    private lateinit var pdfToolkitEngine: PdfToolkitEngine
+    private lateinit var pdfOpBridge: PdfOpBridge
     private lateinit var rootContainer: FrameLayout
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
@@ -45,7 +51,60 @@ class MainActivity : AppCompatActivity() {
     private var pendingWebRtcPermission: PermissionRequest? = null
 
     private var pageLoaded = false
-    private var pendingSharedScript: String? = null
+    private val pendingScripts = mutableListOf<String>()
+
+    private var pendingVoiceRequestId: String? = null
+
+    private val voiceLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val requestId = pendingVoiceRequestId ?: return@registerForActivityResult
+            pendingVoiceRequestId = null
+            val text = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                .orEmpty()
+            val payload = JSONObject().apply {
+                put("id", requestId)
+                put("text", text)
+                if (result.resultCode != Activity.RESULT_OK || text.isEmpty()) put("error", "cancelled")
+            }
+            runInWebView("window.onAndroidVoiceResult && window.onAndroidVoiceResult($payload);")
+        }
+
+    /** Launches the system speech recognizer (Tamil by default) and returns the text to JS. */
+    fun startVoiceInput(requestId: String, languageTag: String, prompt: String) {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            // Uses an installed offline Tamil language pack when available.
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        }
+        try {
+            pendingVoiceRequestId = requestId
+            voiceLauncher.launch(intent)
+        } catch (_: Exception) {
+            pendingVoiceRequestId = null
+            val payload = JSONObject().apply {
+                put("id", requestId)
+                put("text", "")
+                put("error", "unavailable")
+            }
+            runInWebView("window.onAndroidVoiceResult && window.onAndroidVoiceResult($payload);")
+        }
+    }
+
+    private val readerPickerLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            uri?.let { readerBridge.onPicked(it) }
+        }
+
+    private val multiPdfPickerLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            pdfOpBridge.onPickedMany(uris)
+        }
 
     private val cameraPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -53,7 +112,7 @@ class MainActivity : AppCompatActivity() {
             pendingWebRtcPermission = null
             if (req != null) {
                 if (granted) {
-                    req.grant(req.resources)
+                    req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
                 } else {
                     req.deny()
                 }
@@ -103,7 +162,14 @@ class MainActivity : AppCompatActivity() {
 
         bridge = TamifyBridge(this)
 
+        val workFiles = WorkFileStore(this).also { it.purgeOlderThan(24L * 3600 * 1000) }
+        PDFBoxResourceLoader.init(applicationContext)
+        pdfReaderManager = PdfReaderManager(workFiles)
+        pdfToolkitEngine = PdfToolkitEngine(workFiles)
+        val localStore = TamifyLocalStore(File(filesDir, "tamify_index.json"))
+
         val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/work/", pdfReaderManager.pathHandler())
             .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
@@ -118,8 +184,8 @@ class MainActivity : AppCompatActivity() {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = true
-                allowFileAccess = true
-                allowContentAccess = true
+                allowFileAccess = false
+                allowContentAccess = false
                 mediaPlaybackRequiresUserGesture = false
                 useWideViewPort = true
                 loadWithOverviewMode = true
@@ -128,6 +194,14 @@ class MainActivity : AppCompatActivity() {
             }
 
             addJavascriptInterface(bridge, "TamifyAndroid")
+            readerBridge = ReaderBridge(this@MainActivity, this, workFiles, pdfReaderManager, localStore).also { rb ->
+                rb.launchPicker = { readerPickerLauncher.launch(arrayOf("application/pdf")) }
+            }
+            addJavascriptInterface(readerBridge, "TamifyReader")
+            pdfOpBridge = PdfOpBridge(this@MainActivity, this, workFiles, pdfReaderManager, pdfToolkitEngine).also { pb ->
+                pb.launchMultiPicker = { multiPdfPickerLauncher.launch(arrayOf("application/pdf")) }
+            }
+            addJavascriptInterface(pdfOpBridge, "TamifyPdf")
 
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
@@ -168,18 +242,21 @@ class MainActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     pageLoaded = true
-                    pendingSharedScript?.let { script ->
-                        pendingSharedScript = null
-                        webView.evaluateJavascript(script, null)
-                    }
+                    val queued = pendingScripts.toList()
+                    pendingScripts.clear()
+                    queued.forEach { script -> webView.evaluateJavascript(script, null) }
                 }
             }
 
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest) {
                     runOnUiThread {
+                        // Only our own bundled page may use the camera, and only the camera.
+                        val fromApp = request.origin?.host == "appassets.androidplatform.net"
                         val wantsCamera = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
-                        if (wantsCamera && ContextCompat.checkSelfPermission(
+                        if (!fromApp || !wantsCamera) {
+                            request.deny()
+                        } else if (ContextCompat.checkSelfPermission(
                                 this@MainActivity,
                                 Manifest.permission.CAMERA
                             ) != PackageManager.PERMISSION_GRANTED
@@ -187,7 +264,7 @@ class MainActivity : AppCompatActivity() {
                             pendingWebRtcPermission = request
                             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                         } else {
-                            request.grant(request.resources)
+                            request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
                         }
                     }
                 }
@@ -288,6 +365,9 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         ioExecutor.shutdownNow()
         bridge.shutdown()
+        if (::readerBridge.isInitialized) readerBridge.shutdown()
+        if (::pdfOpBridge.isInitialized) pdfOpBridge.shutdown()
+        if (::pdfReaderManager.isInitialized) pdfReaderManager.closeAll()
         super.onDestroy()
     }
 
@@ -349,7 +429,12 @@ class MainActivity : AppCompatActivity() {
             }
 
             if (streamUri != null) {
-                dispatchSharedUriToWebView(streamUri, intent.type)
+                val resolvedMime = intent.type ?: contentResolver.getType(streamUri)
+                if (resolvedMime?.contains("pdf", ignoreCase = true) == true) {
+                    readerBridge.onPicked(streamUri)
+                } else {
+                    dispatchSharedUriToWebView(streamUri, intent.type)
+                }
             } else if (!sharedText.isNullOrBlank()) {
                 val payload = JSONObject().apply {
                     put("name", "Shared_Text.txt")
@@ -359,7 +444,7 @@ class MainActivity : AppCompatActivity() {
                 dispatchScript("window.onAndroidSharedFile && window.onAndroidSharedFile($payload);")
             }
         } else if (action == Intent.ACTION_VIEW && intent.data != null) {
-            dispatchSharedUriToWebView(intent.data!!, intent.type)
+            readerBridge.onPicked(intent.data!!)
         }
     }
 
@@ -368,11 +453,27 @@ class MainActivity : AppCompatActivity() {
             try {
                 val mime = contentResolver.getType(uri) ?: fallbackMime ?: "application/pdf"
                 val name = queryDisplayName(uri) ?: "Shared_Document"
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@execute
-                if (bytes.size > MAX_SHARED_BYTES) {
-                    runOnUiThread {
-                        Toast.makeText(this, "Shared file exceeds 25 MB limit", Toast.LENGTH_LONG).show()
+                val declaredSize = querySize(uri)
+                if (declaredSize != null && declaredSize > MAX_SHARED_BYTES) {
+                    showTooLargeToast()
+                    return@execute
+                }
+                // Read with a hard cap so an unknown/lying size can't exhaust memory.
+                val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_SHARED_BYTES) return@use null
+                        out.write(buf, 0, n)
                     }
+                    out.toByteArray()
+                }
+                if (bytes == null) {
+                    showTooLargeToast()
                     return@execute
                 }
                 val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
@@ -389,6 +490,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showTooLargeToast() {
+        runOnUiThread {
+            Toast.makeText(this, "Shared file exceeds 25 MB limit", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun querySize(uri: Uri): Long? {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (idx >= 0 && !cursor.isNull(idx)) cursor.getLong(idx) else null
+                } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun queryDisplayName(uri: Uri): String? {
         return try {
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -402,13 +522,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun dispatchScript(js: String) {
+    fun runInWebView(js: String) {
         if (pageLoaded) {
             webView.evaluateJavascript(js, null)
         } else {
-            pendingSharedScript = js
+            pendingScripts.add(js)
         }
     }
+
+    private fun dispatchScript(js: String) = runInWebView(js)
 
     companion object {
         private const val MAX_SHARED_BYTES = 25 * 1024 * 1024 // 25 MB safety limit

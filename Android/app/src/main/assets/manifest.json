@@ -1,18 +1,62 @@
 {
-  "name": "Tamify • Tamil Legacy PDF/OCR to DOCX",
+  "name": "Tamify • தமிழ் PDF / OCR → Unicode Word & Excel",
   "short_name": "Tamify",
-  "description": "Tamify: Tamil Legacy Document OCR, BAMINI/TSCII/TAB Converter, Keezhadi Typewriter & Unicode DOCX Studio",
-  "start_url": "/",
+  "description": "பழைய தமிழ் PDF, ஸ்கேன், BAMINI / TSCII உரையை Unicode Word / Excel ஆக மாற்றும் இலவச கருவி — இணையம் இல்லாமலும் இயங்கும்.",
+  "lang": "ta",
+  "dir": "ltr",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#0A0B0E",
-  "theme_color": "#0B2046",
+  "background_color": "#0b0f1a",
+  "theme_color": "#0b0f1a",
   "orientation": "any",
+  "categories": [
+    "productivity",
+    "utilities",
+    "education"
+  ],
   "icons": [
     {
-      "src": "/icon.svg",
-      "sizes": "192x192 512x512",
+      "src": "icon.svg",
+      "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
-  ]
+  ],
+  "shortcuts": [
+    {
+      "name": "PDF → Word",
+      "url": "./?tab=pdf_word"
+    },
+    {
+      "name": "PDF கருவிகள் — இணை / பிரி",
+      "short_name": "PDF கருவிகள்",
+      "url": "./?tab=pdf_tools&mode=merge",
+      "description": "Merge, split and extract PDF pages offline"
+    },
+    {
+      "name": "PDF → Excel",
+      "url": "./?tab=pdf_excel"
+    },
+    {
+      "name": "கருவிகள் (Tools)",
+      "url": "./?tab=tools"
+    }
+  ],
+  "share_target": {
+    "action": "./?share=1",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
 }

@@ -1,1 +1,157 @@
 @import "tailwindcss";
+
+/* ------------------------------------------------------------------
+   Tamify design system
+   Two themes share one set of semantic tokens:
+   • Night ("ink")  – deep indigo surfaces, marigold lamp-light accent.
+   • Day ("palm-leaf paper") – warm ivory surfaces, ink text, saffron accent.
+   Components only use the semantic names below, so switching
+   [data-theme] on <html> re-skins the whole app.
+   ------------------------------------------------------------------ */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  /* surfaces: 950 = page, 900 = card, 850 = raised/inset, 800 = strong border */
+  --color-ink-950: #0b0f1a;
+  --color-ink-900: #121829;
+  --color-ink-850: #172036;
+  --color-ink-800: #26304d;
+
+  /* text */
+  --color-strong: #f6f7fb;
+  --color-fg: #d6dbe6;
+  --color-muted: #9aa3b6;
+  --color-subtle: #6f7890;
+  /* translucent wash for hovers, hairlines and chips (white on dark, ink on light) */
+  --color-overlay: #ffffff;
+
+  /* brand fills (buttons, badges) */
+  --color-brand: #f5b83d;
+  --color-brand-hover: #f8c766;
+  --color-ok: #3ddc97;
+  --color-ok-hover: #5ee6ab;
+  /* brand-coloured text (contrast-tuned per theme) */
+  --color-accent: #f5b83d;
+  --color-success: #3ddc97;
+
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Tamil", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-tamil: "Noto Sans Tamil", "Latha", "Vijaya", "Nirmala UI", sans-serif;
+  --font-display: "Syne", "Plus Jakarta Sans", "Noto Sans Tamil", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+
+  --animate-fade-up: fade-up 0.45s ease-out both;
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+/* ---------- Day theme ---------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-ink-950: #f6f2ea;
+  --color-ink-900: #ffffff;
+  --color-ink-850: #fbf8f2;
+  --color-ink-800: #e4dccb;
+
+  --color-strong: #141a2c;
+  --color-fg: #2d3448;
+  --color-muted: #5b6377;
+  --color-subtle: #7d8496;
+  --color-overlay: #1c2340;
+
+  --color-brand: #f2a71b;
+  --color-brand-hover: #f5b947;
+  --color-ok: #23b27a;
+  --color-ok-hover: #2fc48a;
+  --color-accent: #9c5600;
+  --color-success: #0b7a50;
+
+  /* status hues tuned for paper backgrounds */
+  --color-red-200: #b91c1c; --color-red-300: #b91c1c; --color-red-400: #c42020;
+  --color-rose-200: #be123c; --color-rose-300: #be123c; --color-rose-400: #c81d4a;
+  --color-rose-900: #ffe4e6; --color-rose-950: #fff1f2;
+  --color-sky-200: #075985; --color-sky-300: #0369a1; --color-sky-400: #0277b5;
+  --color-sky-900: #e0f2fe; --color-sky-950: #f0f9ff;
+  --color-cyan-400: #0e7490;
+  --color-blue-300: #1d4ed8; --color-blue-900: #dbeafe;
+  --color-purple-300: #7e22ce; --color-purple-400: #7e22ce; --color-purple-900: #f3e8ff;
+  --color-fuchsia-300: #a21caf;
+  --color-emerald-300: #047857; --color-emerald-900: #d1fae5;
+  --color-amber-200: #92400e; --color-amber-300: #a16207; --color-amber-900: #fef3c7;
+  --color-orange-400: #c2410c;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+  body {
+    background:
+      radial-gradient(1200px 600px at 85% -10%, color-mix(in oklab, var(--color-brand) 9%, transparent), transparent 60%),
+      radial-gradient(900px 500px at -10% 10%, color-mix(in oklab, var(--color-ok) 7%, transparent), transparent 60%),
+      var(--color-ink-950);
+    background-attachment: fixed;
+    color: var(--color-fg);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+  /* Tamil text needs more line height than Latin for vowel signs above/below */
+  :lang(ta), [lang="ta"] {
+    line-height: 1.7;
+  }
+  button, [role="button"], input, select, textarea {
+    border-radius: 0.65rem;
+  }
+  input, select, textarea {
+    color: var(--color-strong);
+  }
+  input::placeholder, textarea::placeholder {
+    color: var(--color-subtle);
+  }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-brand);
+    color: #000;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--color-overlay) 20%, transparent) transparent;
+  }
+  /* Cards on the light theme get a soft paper shadow instead of a glow */
+  :root[data-theme="light"] .bg-ink-900 {
+    box-shadow: 0 1px 2px rgb(28 35 64 / 0.05), 0 4px 16px -6px rgb(28 35 64 / 0.08);
+  }
+}
+
+@layer utilities {
+  .glass {
+    background: color-mix(in oklab, var(--color-ink-900) 78%, transparent);
+    backdrop-filter: blur(14px) saturate(1.2);
+    -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  }
+  .text-gradient-brand {
+    background: linear-gradient(100deg, var(--color-accent) 0%, color-mix(in oklab, var(--color-accent) 55%, #ffd98a) 45%, var(--color-success) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { scrollbar-width: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

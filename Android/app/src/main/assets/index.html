@@ -1,26 +1,69 @@
 <!doctype html>
-<html lang="ta">
+<html lang="ta" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Tamify • Tamil Legacy PDF & OCR to DOCX Converter</title>
-    <meta name="description" content="Tamify: Enterprise OCR ensemble and legacy font converter for vintage Tamil PDFs, Government Orders, typewriter scans, and BAMINI/TSCII/TAB encodings into clean Unicode DOCX." />
-    <meta name="theme-color" content="#0B2046" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Tamify • தமிழ் PDF, ஸ்கேன், BAMINI → Unicode Word & Excel</title>
+    <meta name="description" content="Tamify: பழைய தமிழ் PDF, அரசாணைகள், தட்டச்சு ஸ்கேன்கள் மற்றும் BAMINI / TSCII / TAB எழுத்துருக்களை சுத்தமான Unicode Word (.docx) மற்றும் Excel ஆக இலவசமாக மாற்றுங்கள். இணையம் இல்லாமலும் இயங்கும். Free Tamil OCR and legacy font converter that works offline." />
+    <meta name="keywords" content="Tamil OCR, Bamini to Unicode, TSCII to Unicode, Tamil PDF to Word, Tamil PDF to Excel, தமிழ் ஒருங்குறி மாற்றி, பாமினி யூனிகோட், Tamil typing, Government Order Tamil" />
+    <meta name="theme-color" content="#0b0f1a" />
+    <meta name="color-scheme" content="dark" />
+
+    <!-- Social sharing -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Tamify" />
+    <meta property="og:title" content="Tamify • தமிழ் ஆவணங்களை Unicode Word / Excel ஆக மாற்றுங்கள்" />
+    <meta property="og:description" content="பழைய தமிழ் PDF, ஸ்கேன், BAMINI / TSCII உரையை இலவசமாக Unicode DOCX / XLSX ஆக மாற்றும் கருவி. இணையம் இல்லாமலும் இயங்கும்." />
+    <meta property="og:locale" content="ta_IN" />
+    <meta property="og:locale:alternate" content="en_IN" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Tamify • Tamil OCR & Unicode converter" />
+    <meta name="twitter:description" content="Free Tamil OCR, BAMINI/TSCII → Unicode, PDF → Word/Excel. Works offline." />
+
+    <!-- PWA -->
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Tamify" />
-    <link rel="manifest" href="/manifest.json" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="apple-touch-icon" href="/icon.svg" />
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Noto+Sans+Tamil:wght@400;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;600;700;800;900&family=Space+Grotesk:wght@500;600;700&family=Syne:wght@700;800;900&display=swap" rel="stylesheet">
-    <script type="module" crossorigin src="/assets/index-wUrRlhLN.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-DKc8OF6d.css">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+Tamil:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Tamify",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Any",
+        "inLanguage": ["ta", "en"],
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" },
+        "description": "Tamil OCR, BAMINI/TSCII/TAB to Unicode converter and PDF to Word/Excel tool that works offline."
+      }
+    </script>
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('tamify_theme');
+          if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+          document.documentElement.dataset.theme = t;
+          if (t === 'light') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f6f2ea');
+        } catch (e) { document.documentElement.dataset.theme = 'dark'; }
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-MhrHpi3i.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CrCPScE2.css">
   </head>
-  <body class="bg-[#0A0B0E] text-[#D1D5DB] font-sans antialiased selection:bg-[#FFB800] selection:text-black">
-    <div id="root"></div>
+  <body class="font-sans antialiased">
+    <noscript>
+      <p style="padding:24px;font-family:sans-serif;color:#fff;background:#0b0f1a">
+        Tamify-ஐப் பயன்படுத்த JavaScript-ஐ இயக்கவும். (Please enable JavaScript to use Tamify.)
+      </p>
+    </noscript>
+    <div id="root"></div>
   </body>
 </html>
-

@@ -158,8 +158,13 @@ class TamifyBridge(
     }
 
     @JavascriptInterface
+    fun startVoiceInput(requestId: String, languageTag: String, prompt: String) {
+        activity.runOnUiThread { activity.startVoiceInput(requestId, languageTag.ifBlank { "ta-IN" }, prompt) }
+    }
+
+    @JavascriptInterface
     fun getAppVersion(): String {
-        return "2.8.0-android"
+        return "${BuildConfig.VERSION_NAME}-android"
     }
 
     fun shutdown() {

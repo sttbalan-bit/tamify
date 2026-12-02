@@ -202,14 +202,14 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
       />
 
       {/* Batch Header Card */}
-      <div className="bg-[#12141A] border border-white/10 p-6 shadow-xl">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-white/10">
+      <div className="bg-ink-900 border border-overlay/10 rounded-2xl p-6 shadow-xl">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-overlay/10">
           <div>
-            <h1 className="text-lg sm:text-xl font-black text-white uppercase tracking-wider flex items-center gap-2">
-              <FolderArchive className="w-5 h-5 text-[#00FF66]" />
+            <h1 className="text-lg sm:text-xl font-extrabold text-strong uppercase tracking-wide flex items-center gap-2">
+              <FolderArchive className="w-5 h-5 text-success" />
               <span>தொகுதி செயலாக்கம் (BATCH PROCESSING)</span>
             </h1>
-            <p className="text-xs text-gray-400 mt-1">
+            <p className="text-xs text-muted mt-1">
               பல ஆவணங்களை ஒரே நேரத்தில் பதிவேற்றி, தூய ஒருங்குறி TAU-Marutham DOCX ஆக மாற்றி ZIP கோப்பாக பதிவிறக்குக.
             </p>
           </div>
@@ -220,7 +220,7 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
               <button
                 id="btn-pause-batch"
                 onClick={onPauseBatch}
-                className="bg-amber-500/20 text-[#FFB800] border border-[#FFB800]/50 px-4 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                className="bg-amber-500/20 text-accent border border-brand/50 px-4 py-2 text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 cursor-pointer"
               >
                 <Clock className="w-3.5 h-3.5 animate-spin" />
                 <span>நிறுத்து (PAUSE)</span>
@@ -237,10 +237,10 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
                     autoStartOnDrop: false
                   })
                 }
-                className={`px-5 py-2 text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
+                className={`px-5 py-2 text-xs font-extrabold uppercase tracking-wide flex items-center gap-2 transition-all cursor-pointer ${
                   queuedCount === 0 && failedCount === 0
-                    ? 'bg-white/10 text-gray-500 cursor-not-allowed'
-                    : 'bg-[#FFB800] hover:bg-[#ffc833] text-black shadow-md'
+                    ? 'bg-overlay/10 text-subtle cursor-not-allowed'
+                    : 'bg-brand hover:bg-brand-hover text-black shadow-md'
                 }`}
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
@@ -252,10 +252,10 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
               id="btn-export-zip"
               disabled={completedCount === 0 || isExportingZip}
               onClick={handleExportZip}
-              className={`px-5 py-2 text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
+              className={`px-5 py-2 text-xs font-extrabold uppercase tracking-wide flex items-center gap-2 transition-all cursor-pointer ${
                 completedCount === 0
-                  ? 'bg-white/10 text-gray-500 cursor-not-allowed'
-                  : 'bg-[#00FF66] hover:bg-[#00e65c] text-black shadow-md'
+                  ? 'bg-overlay/10 text-subtle cursor-not-allowed'
+                  : 'bg-ok hover:bg-ok-hover text-black shadow-md'
               }`}
             >
               <Download className="w-3.5 h-3.5" />
@@ -269,32 +269,32 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
           <div
             id="batch-dropzone"
             onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-white/20 hover:border-[#00FF66] bg-[#0A0B0E] p-8 text-center cursor-pointer transition-all flex flex-col items-center justify-center group"
+            className="border-2 border-dashed border-overlay/20 hover:border-ok bg-ink-950 p-8 text-center cursor-pointer transition-all flex flex-col items-center justify-center group"
           >
-            <div className="w-12 h-12 bg-white/5 group-hover:bg-[#00FF66]/10 text-gray-400 group-hover:text-[#00FF66] flex items-center justify-center rounded-lg border border-white/10 mb-3 transition-colors">
+            <div className="w-12 h-12 bg-overlay/5 group-hover:bg-ok/10 text-muted group-hover:text-success flex items-center justify-center rounded-lg border border-overlay/10 mb-3 transition-colors">
               <UploadCloud className="w-6 h-6" />
             </div>
-            <h3 className="text-sm font-bold text-white uppercase group-hover:text-[#00FF66]">
+            <h3 className="text-sm font-bold text-strong uppercase group-hover:text-success">
               பல கோப்புகளை இங்கே பதிவேற்றவும் (DROP MULTIPLE FILES)
             </h3>
-            <p className="text-xs text-gray-400 mt-1 font-mono">
+            <p className="text-xs text-muted mt-1 font-mono">
               ஒரே நேரத்தில் பல படங்கள் (PNG/JPG), PDFகள் அல்லது Text கோப்புகளைத் தேர்ந்தெடுக்கலாம்
             </p>
           </div>
 
           {/* Queue Summary Header */}
           {totalCount > 0 && (
-            <div className="flex items-center justify-between text-xs font-mono text-gray-400 pt-2">
+            <div className="flex items-center justify-between text-xs font-mono text-muted pt-2">
               <div className="flex items-center gap-3">
                 <span>மொத்தம்: {totalCount}</span>
                 <span>•</span>
-                <span className="text-[#00FF66]">நிறைவுற்றவை: {completedCount}</span>
+                <span className="text-success">நிறைவுற்றவை: {completedCount}</span>
                 <span>•</span>
-                <span className="text-[#FFB800]">வரிசையில்: {queuedCount}</span>
+                <span className="text-accent">வரிசையில்: {queuedCount}</span>
               </div>
               <button
                 onClick={handleClearAll}
-                className="text-gray-400 hover:text-rose-400 cursor-pointer"
+                className="text-muted hover:text-rose-400 cursor-pointer"
               >
                 வரிசையை அழி (Clear All)
               </button>
@@ -305,21 +305,21 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
 
       {/* Queue Items List */}
       {queue.length > 0 && (
-        <div className="bg-[#12141A] border border-white/10 p-4 space-y-2">
+        <div className="bg-ink-900 border border-overlay/10 rounded-2xl p-4 space-y-2">
           {queue.map((item, idx) => (
             <div
               key={item.id}
-              className="bg-[#0A0B0E] p-3 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-white/20 transition-colors"
+              className="bg-ink-950 p-3 border border-overlay/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-overlay/20 transition-colors"
             >
               {/* Item Info */}
               <div className="flex items-center gap-3 flex-1 min-w-0">
-                <span className="text-xs font-mono text-gray-400 w-5 text-center">
+                <span className="text-xs font-mono text-muted w-5 text-center">
                   {idx + 1}.
                 </span>
-                <FileText className="w-4 h-4 text-[#FFB800] shrink-0" />
+                <FileText className="w-4 h-4 text-accent shrink-0" />
                 <div className="truncate">
-                  <p className="text-xs font-bold text-white truncate">{item.name}</p>
-                  <p className="text-[10px] text-gray-400 font-mono">
+                  <p className="text-xs font-bold text-strong truncate">{item.name}</p>
+                  <p className="text-[10px] text-muted font-mono">
                     {Math.round(item.fileSizeBytes / 1024)} KB • {item.sourceType}
                   </p>
                 </div>
@@ -328,12 +328,12 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
               {/* Status & Progress */}
               <div className="flex items-center gap-3 shrink-0">
                 {item.status === 'COMPLETED' ? (
-                  <span className="text-[10px] font-mono font-bold text-[#00FF66] bg-[#00FF66]/10 px-2 py-0.5 border border-[#00FF66]/30 flex items-center gap-1">
+                  <span className="text-[10px] font-mono font-bold text-success bg-ok/10 px-2 py-0.5 border border-ok/30 flex items-center gap-1">
                     <CheckCircle2 className="w-3 h-3" />
                     <span>நிறைவுற்றது</span>
                   </span>
                 ) : item.status === 'PROCESSING' ? (
-                  <span className="text-[10px] font-mono font-bold text-[#FFB800] bg-[#FFB800]/10 px-2 py-0.5 border border-[#FFB800]/30 flex items-center gap-1">
+                  <span className="text-[10px] font-mono font-bold text-accent bg-brand/10 px-2 py-0.5 border border-brand/30 flex items-center gap-1">
                     <Clock className="w-3 h-3 animate-spin" />
                     <span>செயலாக்கப்படுகிறது ({item.progress}%)</span>
                   </span>
@@ -343,7 +343,7 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
                     <span>தோல்வி</span>
                   </span>
                 ) : (
-                  <span className="text-[10px] font-mono text-gray-400 bg-white/5 px-2 py-0.5">
+                  <span className="text-[10px] font-mono text-muted bg-overlay/5 px-2 py-0.5">
                     வரிசையில் உள்ளது
                   </span>
                 )}
@@ -354,7 +354,7 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
                     <button
                       id={`btn-download-item-${idx}`}
                       onClick={() => handleDownloadSingleDocx(item)}
-                      className="bg-[#00FF66]/20 hover:bg-[#00FF66] text-[#00FF66] hover:text-black p-1.5 border border-[#00FF66]/40 transition-colors cursor-pointer"
+                      className="bg-ok/20 hover:bg-ok text-success hover:text-black p-1.5 border border-ok/40 transition-colors cursor-pointer"
                       title="Download DOCX (TAU-Marutham)"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -369,7 +369,7 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
                     </button>
                     <button
                       onClick={() => onInspectDocument(item.result!)}
-                      className="bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white p-1.5 border border-white/10 transition-colors cursor-pointer"
+                      className="bg-overlay/5 hover:bg-overlay/10 text-fg hover:text-strong p-1.5 border border-overlay/10 transition-colors cursor-pointer"
                       title="Inspect in Editor"
                     >
                       <Eye className="w-3.5 h-3.5" />
@@ -379,7 +379,7 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
 
                 <button
                   onClick={() => handleRemoveItem(item.id)}
-                  className="text-gray-400 hover:text-rose-400 p-1.5 cursor-pointer"
+                  className="text-muted hover:text-rose-400 p-1.5 cursor-pointer"
                   title="Remove"
                 >
                   <Trash2 className="w-3.5 h-3.5" />

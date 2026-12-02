@@ -27,11 +27,82 @@ try {
 }
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const MAX_BODY = process.env.MAX_BODY_SIZE || '25mb';
 
-// Body parsers with generous limits for high-res scans & multi-page documents
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+// Body parsers sized for high-res scans & multi-page documents
+app.use(express.json({ limit: MAX_BODY }));
+app.use(express.urlencoded({ extended: true, limit: MAX_BODY }));
+
+// ==========================================
+// ABUSE PROTECTION FOR PAID GEMINI ENDPOINTS
+// ==========================================
+// The Gemini key lives on the server, so anyone who can reach the OCR endpoint
+// spends it. Limit by IP, cap concurrency, reject cross-site browser requests,
+// and optionally require a shared token (TAMIFY_ACCESS_TOKEN) for non-browser
+// clients such as the Android app's LAN-server mode.
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX = Number(process.env.OCR_RATE_LIMIT_PER_MIN) || 8;
+const MAX_CONCURRENT_OCR = Number(process.env.OCR_MAX_CONCURRENT) || 4;
+const ACCESS_TOKEN = process.env.TAMIFY_ACCESS_TOKEN || '';
+// Android WebView origin (Tamify APK in LAN-server mode) plus any extra origins from env.
+const ALLOWED_ORIGINS = new Set([
+  'https://appassets.androidplatform.net',
+  ...(process.env.ALLOWED_ORIGINS || '').split(',').map((o) => o.trim()).filter(Boolean)
+]);
+const rateBuckets = new Map<string, number[]>();
+let activeOcrRequests = 0;
+
+setInterval(() => {
+  const cutoff = Date.now() - RATE_WINDOW_MS;
+  for (const [ip, hits] of rateBuckets) {
+    const recent = hits.filter((t) => t > cutoff);
+    if (recent.length) rateBuckets.set(ip, recent);
+    else rateBuckets.delete(ip);
+  }
+}, RATE_WINDOW_MS).unref();
+
+function guardPaidEndpoint(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const origin = req.get('origin');
+  const host = req.get('x-forwarded-host') || req.get('host');
+  const token = req.get('x-tamify-token') || '';
+  const hasValidToken = Boolean(ACCESS_TOKEN) && token === ACCESS_TOKEN;
+
+  if (origin && !hasValidToken) {
+    let originHost = '';
+    try { originHost = new URL(origin).host; } catch { /* malformed origin */ }
+    if (originHost !== host && !ALLOWED_ORIGINS.has(origin)) {
+      return res.status(403).json({ error: 'Cross-origin requests are not allowed.' });
+    }
+  }
+  if (!origin && ACCESS_TOKEN && !hasValidToken) {
+    return res.status(401).json({ error: 'Missing or invalid access token.' });
+  }
+
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const hits = (rateBuckets.get(ip) || []).filter((t) => t > now - RATE_WINDOW_MS);
+  if (hits.length >= RATE_MAX) {
+    res.setHeader('Retry-After', String(Math.ceil(RATE_WINDOW_MS / 1000)));
+    return res.status(429).json({ error: 'அதிக கோரிக்கைகள் — ஒரு நிமிடம் கழித்து முயற்சிக்கவும் (Too many requests, try again in a minute).' });
+  }
+  hits.push(now);
+  rateBuckets.set(ip, hits);
+
+  if (activeOcrRequests >= MAX_CONCURRENT_OCR) {
+    res.setHeader('Retry-After', '15');
+    return res.status(503).json({ error: 'Server busy — please retry shortly.' });
+  }
+  activeOcrRequests++;
+  let released = false;
+  const release = () => { if (!released) { released = true; activeOcrRequests--; } };
+  res.on('finish', release);
+  res.on('close', release);
+  next();
+}
 
 // Lazy-initialized Gemini AI client
 function getGeminiClient() {
@@ -195,7 +266,7 @@ async function generateWithModelFallback(
   throw lastError || new Error('All model transcription attempts exhausted.');
 }
 
-app.post('/api/ocr-ensemble', async (req, res) => {
+app.post('/api/ocr-ensemble', guardPaidEndpoint, async (req, res) => {
   const startTime = Date.now();
   try {
     const { imageBase64, mimeType, rawText, userHint, requestedEncoding } = req.body;
@@ -352,6 +423,7 @@ Requested Mode: ${requestedEncoding || 'AUTO_DETECT'}`;
         }
         const { normalized } = normalizeTamilScript(fallbackText);
         const docStructure = extractTamilDocumentStructureAndMetadata(normalized, userHint);
+        modelUsed = 'deterministic-fallback';
         parsedData = {
           detectedEncoding: requestedEncoding || 'UNICODE',
           encodingConfidence: 0.95,
@@ -361,8 +433,8 @@ Requested Mode: ${requestedEncoding || 'AUTO_DETECT'}`;
             lineNumber: idx + 1,
             type: l.type,
             tamilText: l.tamilText,
-            confidence: 0.96,
-            notes: 'Processed via High-Precision Morphological Engine'
+            confidence: 0.9,
+            notes: 'Deterministic fallback (Gemini unavailable)'
           })),
           tables: docStructure.tables,
           overallConfidence: 0.95
@@ -375,9 +447,11 @@ Requested Mode: ${requestedEncoding || 'AUTO_DETECT'}`;
       }
     }
 
-    const secondOcrCandidate = imageBase64
+    const secondOcrCandidate = imageBase64 && process.env.ENABLE_SECOND_OCR === 'true'
       ? await runSecondOcr({ data: Buffer.from((imageBase64.includes(',') ? imageBase64.split(',').pop()! : imageBase64).replace(/\s+/g, ''), 'base64'), mimeType: mimeType || 'image/jpeg' })
-      : unavailableSecondOcr('Second OCR is only evaluated for image/PDF input.');
+      : unavailableSecondOcr(imageBase64
+        ? 'Second OCR disabled (set ENABLE_SECOND_OCR=true to enable the Python/Tesseract comparison).'
+        : 'Second OCR is only evaluated for image/PDF input.');
     const disagreementDiagnostics = compareOcrCandidates(parsedData.fullUnicodeText || '', secondOcrCandidate);
 
     // Enrich line tokens with morphological, sandhi, and ISO 15919 transliteration data
@@ -462,7 +536,7 @@ Requested Mode: ${requestedEncoding || 'AUTO_DETECT'}`;
         sandhiAdjusted: sandhiCount,
         govTermsIdentified: govTermsCount,
         ligaturesFixed: totalLigaturesFixed,
-        archaicGlyphsResolved: 12
+        archaicGlyphsResolved: 0
       },
       processingTimeMs: Date.now() - startTime,
       provenance: ledger.provenance,
@@ -472,7 +546,9 @@ Requested Mode: ${requestedEncoding || 'AUTO_DETECT'}`;
       secondOcr: secondOcrCandidate,
       disagreementDiagnostics,
       logs: [
-        `OCR Ensemble completed with ${modelUsed}`,
+        modelUsed === 'deterministic-fallback'
+          ? 'Gemini unavailable — used deterministic offline converter'
+          : `OCR Ensemble completed with ${modelUsed}`,
         `Extracted ${enrichedLines.length} lines and ${(parsedData.tables || []).length} structured tables`,
         `Identified ${govTermsCount} official Tamil terminology tokens and ${sandhiCount} sandhi junctions`,
         `Normalized ${totalLigaturesFixed} ligatures & kombu sequences`
@@ -547,11 +623,3 @@ async function startServer() {
 }
 
 startServer();
-
-
-
-
-
-
-
-

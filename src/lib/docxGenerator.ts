@@ -14,9 +14,6 @@ import {
   WidthType,
   AlignmentType,
   BorderStyle,
-  Header,
-  Footer,
-  PageNumber,
   HeadingLevel,
   ShadingType,
   PageOrientation,
@@ -241,6 +238,7 @@ export async function generateTamilDocxBlob(
       result.lines[0]?.type === 'HEADER');
 
   if (
+    config.includeTitleHeading === true &&
     config.documentTitle &&
     !isFirstLineTitle &&
     config.documentTitle !== 'தமிழ் ஆவணம்' &&
@@ -502,7 +500,6 @@ export async function generateTamilDocxBlob(
   // Create the final Document with styles defaults for TAU-Marutham
   const doc = new Document({
     title: config.documentTitle || 'Tamil Unicode Document',
-    description: 'Converted from legacy Tamil document using Tamify OCR & Unicode DOCX engine.',
     styles: {
       default: {
         document: {
@@ -528,58 +525,6 @@ export async function generateTamilDocxBlob(
               right: 1200
             }
           }
-        },
-        headers: {
-          default: new Header({
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.RIGHT,
-                children: [
-                  new TextRun({
-                    text: `${primaryFont} • Tamil Unicode Export (UTF-8)`,
-                    size: 16,
-                    color: '718096',
-                    font: fontSpec
-                  })
-                ]
-              })
-            ]
-          })
-        },
-        footers: {
-          default: new Footer({
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.CENTER,
-                children: [
-                  new TextRun({
-                    text: 'பக்கம் ',
-                    size: 18,
-                    font: fontSpec,
-                    color: '718096'
-                  }),
-                  new TextRun({
-                    children: [PageNumber.CURRENT],
-                    size: 18,
-                    font: fontSpec,
-                    color: '718096'
-                  }),
-                  new TextRun({
-                    text: ' / ',
-                    size: 18,
-                    font: fontSpec,
-                    color: '718096'
-                  }),
-                  new TextRun({
-                    children: [PageNumber.TOTAL_PAGES],
-                    size: 18,
-                    font: fontSpec,
-                    color: '718096'
-                  })
-                ]
-              })
-            ]
-          })
         },
         children: docChildren
       }

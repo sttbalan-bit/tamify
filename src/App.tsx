@@ -8,7 +8,7 @@
  * - Batch Output Download (All DOCX in ZIP & Individual DOCX)
  * - Standalone Android Native Bridge & Offline Conversion Support
  */
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, Suspense, lazy } from 'react';
 import { Header, AppWorkflowTab } from './components/Header';
 import { WorkWorkspace } from './components/WorkWorkspace';
 import { ReplyLetterWorkspace } from './components/ReplyLetterWorkspace';
@@ -19,11 +19,79 @@ import { ReplyLetterModal } from './components/ReplyLetterModal';
 import { OCRProcessResult, EncodingType, BatchQueueItem, BatchProcessSettings } from './types';
 import { runTamifyOcrEnsemble, runDeterministicOfflineOcr } from './lib/clientOcrEngine';
 import { getStoredGeminiKey, getStoredServerUrl } from './lib/androidBridge';
+const ToolsHub = lazy(() => import('./components/ToolsHub').then((m) => ({ default: m.ToolsHub })));
+const PdfStudio = lazy(() => import('./organizer/PdfStudio'));
+import type { StudioMode } from './organizer/PdfStudio';
+import { installEarlyReaderDispatcher } from './reader/readerBridge';
+import { WelcomeHero } from './components/WelcomeHero';
+import type { OfflineOcrProgress } from './lib/offlineOcrEngine';
+import { Loader2, Share2 } from 'lucide-react';
+import { shareApp } from './lib/pwa';
+
+const VALID_TABS: AppWorkflowTab[] = ['pdf_word', 'pdf_excel', 'pdf_tools', 'reply', 'batch', 'tools'];
+const STUDIO_MODES: StudioMode[] = ['merge', 'split', 'extract', 'organize', 'read'];
+
+function readInitialUrlState(): { tab: AppWorkflowTab; sharedText: string; studioMode: StudioMode } {
+  if (typeof window === 'undefined') return { tab: 'pdf_word', sharedText: '', studioMode: 'merge' };
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get('tab') as AppWorkflowTab | null;
+  const sharedText = [params.get('title'), params.get('text'), params.get('url')].filter(Boolean).join('\n');
+  return {
+    tab: params.get('share') && sharedText ? 'tools' : tab && VALID_TABS.includes(tab) ? tab : 'pdf_word',
+    sharedText: params.get('share') ? sharedText : '',
+    studioMode: STUDIO_MODES.includes(params.get('mode') as StudioMode) ? (params.get('mode') as StudioMode) : 'merge'
+  };
+}
 
 export default function App() {
   const [currentResult, setCurrentResult] = useState<OCRProcessResult | null>(null);
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<AppWorkflowTab>('pdf_word');
+  const [initialUrlState] = useState(readInitialUrlState);
+  const [activeTab, setActiveTabState] = useState<AppWorkflowTab>(initialUrlState.tab);
+  const [ocrProgress, setOcrProgress] = useState<string | null>(null);
+  const [studio, setStudio] = useState<{ mode: StudioMode; key: number }>({ mode: initialUrlState.studioMode, key: 0 });
+
+  // Android: a PDF opened from another app (VIEW / SEND) brings the reader forward.
+  useEffect(
+    () =>
+      installEarlyReaderDispatcher(() => {
+        setStudio((s) => (s.mode === 'read' ? s : { mode: 'read', key: s.key + 1 }));
+        setActiveTabState('pdf_tools');
+      }),
+    []
+  );
+
+  const setActiveTab = (tab: AppWorkflowTab) => {
+    setActiveTabState(tab);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('share');
+      url.searchParams.delete('text');
+      url.searchParams.delete('title');
+      url.searchParams.delete('url');
+      url.searchParams.set('tab', tab);
+      window.history.replaceState(null, '', url);
+    } catch {
+      /* non-browser */
+    }
+  };
+
+  const reportOcrProgress: OfflineOcrProgress = ({ stage, progress, page, totalPages }) => {
+    const pct = Math.round((progress || 0) * 100);
+    setOcrProgress(
+      page && totalPages
+        ? `சாதன OCR: பக்கம் ${page}/${totalPages}`
+        : `சாதன OCR தயாராகிறது: ${stage} ${pct ? pct + '%' : ''}`
+    );
+  };
+
+  // Load text produced by a tool into the main Word/Excel workspace
+  const handleApplyToolText = (text: string, title?: string) => {
+    if (!text.trim()) return;
+    setCurrentResult(runDeterministicOfflineOcr(text, 'AUTO_DETECT', title || 'Tamify ஆவணம்'));
+    setActiveTab('pdf_word');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const [selectedEncoding, setSelectedEncoding] = useState<EncodingType>('AUTO_DETECT');
   const [isDocxModalOpen, setIsDocxModalOpen] = useState<boolean>(false);
   const [isReplyModalOpen, setIsReplyModalOpen] = useState<boolean>(false);
@@ -81,7 +149,8 @@ export default function App() {
         mimeType,
         rawText,
         requestedEncoding: item.selectedEncoding || 'AUTO_DETECT',
-        userHint: item.userHint || item.name
+        userHint: item.userHint || item.name,
+        onProgress: reportOcrProgress
       });
     } catch (err: any) {
       console.warn(`Falling back to client engine for ${item.name}:`, err);
@@ -168,6 +237,7 @@ export default function App() {
     const workers = Array.from({ length: concurrency }, () => worker());
     await Promise.all(workers);
     setIsProcessingBatch(false);
+    setOcrProgress(null);
   };
 
   const handlePauseBatch = () => {
@@ -199,7 +269,8 @@ export default function App() {
         mimeType: payload.mimeType,
         rawText: payload.rawText,
         requestedEncoding: payload.requestedEncoding,
-        userHint: payload.userHint
+        userHint: payload.userHint,
+        onProgress: reportOcrProgress
       });
       setCurrentResult(data);
       setErrorMessage(null);
@@ -221,6 +292,7 @@ export default function App() {
       }
     } finally {
       setIsProcessing(false);
+      setOcrProgress(null);
     }
   };
 
@@ -246,7 +318,7 @@ export default function App() {
   const completedCount = batchQueue.filter((i) => i.status === 'COMPLETED').length;
 
   return (
-    <div className="min-h-screen bg-[#0A0B0E] text-[#D1D5DB] flex flex-col font-sans selection:bg-[#FFB800] selection:text-black">
+    <div className="min-h-screen text-fg flex flex-col font-sans">
       {/* Header with 4 Core Workflows */}
       <Header
         currentResult={currentResult}
@@ -265,8 +337,36 @@ export default function App() {
       />
 
       {/* Main Workspace */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8">
-        {activeTab === 'batch' ? (
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 pb-28 md:pb-10 space-y-6">
+        {!currentResult && (activeTab === 'pdf_word' || activeTab === 'pdf_excel') && (
+          <WelcomeHero mode={activeTab} />
+        )}
+        {activeTab === 'pdf_tools' ? (
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center py-24 text-muted">
+                <Loader2 className="w-6 h-6 animate-spin" />
+              </div>
+            }
+          >
+            <PdfStudio key={studio.key} initialMode={studio.mode} />
+          </Suspense>
+        ) : activeTab === 'tools' ? (
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center py-24 text-muted">
+                <Loader2 className="w-6 h-6 animate-spin" />
+              </div>
+            }
+          >
+            <ToolsHub
+              currentResult={currentResult}
+              onApplyText={handleApplyToolText}
+              initialTool={initialUrlState.sharedText ? 'text' : null}
+              initialText={initialUrlState.sharedText}
+            />
+          </Suspense>
+        ) : activeTab === 'batch' ? (
           <BatchProcessingQueue
             queue={batchQueue}
             setQueue={setBatchQueue}
@@ -301,21 +401,38 @@ export default function App() {
         )}
       </main>
 
-      {/* Minimal Footer */}
-      <footer className="bg-[#0A0B0E] border-t border-white/10 py-5 text-xs text-gray-400">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-white uppercase">Tamify</span>
-            <span>•</span>
-            <span className="text-gray-400 font-mono text-[11px]">
-              Tamil Document OCR & TAU-Marutham Unicode DOCX
-            </span>
+      {/* Footer */}
+      <footer className="hidden md:block border-t border-overlay/10 py-6 text-xs text-muted">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="text-center sm:text-left">
+            <div className="font-bold text-strong">
+              Tamify <span className="text-accent font-tamil">தமிழ்</span>
+            </div>
+            <div className="text-subtle mt-0.5">
+              இலவச தமிழ் OCR • Unicode மாற்றி • ஆஃப்லைனிலும் இயங்கும் — Output font: TAU-Marutham
+            </div>
           </div>
-          <div className="text-[11px] font-mono text-gray-400">
-            Font: <span className="text-[#00FF66] font-bold">TAU-Marutham (மருதம்)</span>
-          </div>
+          <button
+            onClick={() => void shareApp()}
+            className="inline-flex items-center gap-2 px-4 py-2 font-semibold text-strong bg-overlay/[0.06] hover:bg-overlay/[0.12] ring-1 ring-overlay/15 cursor-pointer"
+          >
+            <Share2 className="w-4 h-4 text-accent" />
+            நண்பர்களுடன் பகிருங்கள் (Share Tamify)
+          </button>
         </div>
       </footer>
+
+      {/* On-device OCR progress toast */}
+      {ocrProgress && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed z-50 left-1/2 -translate-x-1/2 bottom-24 md:bottom-6 glass ring-1 ring-ok/40 text-success text-sm font-semibold px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2 max-w-[92vw]"
+        >
+          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+          <span className="truncate font-tamil">{ocrProgress}</span>
+        </div>
+      )}
 
       {/* DOCX Settings Modal */}
       {currentResult && (

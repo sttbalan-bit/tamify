@@ -82,18 +82,18 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-      <div className="bg-[#12141A] border border-white/10 max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col shadow-2xl text-[#D1D5DB]">
+      <div className="bg-ink-900 border border-overlay/10 rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col shadow-2xl text-fg">
         {/* Modal Header */}
-        <div className="flex items-center justify-between p-6 border-b border-white/10 bg-[#0A0B0E]">
+        <div className="flex items-center justify-between p-6 border-b border-overlay/10 bg-ink-950">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-[#FFB800] text-black font-black flex items-center justify-center">
+            <div className="w-10 h-10 bg-brand text-black font-extrabold flex items-center justify-center">
               <Download className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-black text-white uppercase tracking-tight">
+              <h3 className="text-base font-extrabold text-strong uppercase tracking-tight">
                 தூய ஒருங்குறி DOCX ஆவண ஏற்றுமதி (DOCX EXPORT ENGINE)
               </h3>
-              <p className="text-xs text-gray-400 font-mono">
+              <p className="text-xs text-muted font-mono">
                 TRUE UTF-8 TAMIL TYPOGRAPHY WITH FORMATTED HEADERS, METADATA BOXES & GLOSSARY
               </p>
             </div>
@@ -101,7 +101,7 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-2 text-gray-400 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
+            className="p-2 text-muted hover:text-strong hover:bg-overlay/10 transition-all cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -112,33 +112,33 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
           <SavedFileBanner compact />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Configuration Settings */}
-            <div className="space-y-4 bg-[#0A0B0E] p-5 border border-white/10">
-              <h4 className="text-xs font-black text-[#FFB800] uppercase tracking-wider flex items-center gap-1.5 font-mono">
+            <div className="space-y-4 bg-ink-950 p-5 border border-overlay/10">
+              <h4 className="text-xs font-extrabold text-accent uppercase tracking-wide flex items-center gap-1.5">
                 <Settings2 className="w-4 h-4" />
                 <span>வடிவமைப்பு அமைப்புகள் (LAYOUT SETTINGS)</span>
               </h4>
 
               <div>
-                <label className="block text-xs font-bold text-gray-300 uppercase tracking-wider mb-1 font-mono">
+                <label className="block text-xs font-bold text-fg uppercase tracking-wide mb-1">
                   DOCUMENT TITLE:
                 </label>
                 <input
                   type="text"
                   value={config.documentTitle}
                   onChange={(e) => setConfig({ ...config, documentTitle: e.target.value })}
-                  className="w-full bg-[#12141A] border border-white/20 focus:border-[#FFB800] px-3 py-2 text-xs text-white outline-none font-sans"
+                  className="w-full bg-ink-900 border border-overlay/20 focus:border-brand px-3 py-2 text-xs text-strong outline-none font-sans"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-gray-300 uppercase tracking-wider mb-1 font-mono">
+                  <label className="block text-xs font-bold text-fg uppercase tracking-wide mb-1">
                     TAMIL FONT:
                   </label>
                   <select
                     value={config.fontFamily}
                     onChange={(e) => setConfig({ ...config, fontFamily: e.target.value as any })}
-                    className="w-full bg-[#12141A] border border-white/20 focus:border-[#FFB800] px-3 py-2 text-xs text-[#FFB800] font-bold uppercase outline-none"
+                    className="w-full bg-ink-900 border border-overlay/20 focus:border-brand px-3 py-2 text-xs text-accent font-bold uppercase outline-none"
                   >
                     <option value="TAU-Marutham">TAU-Marutham (மருதம் - Govt Standard)</option>
                     <option value="Nirmala UI">Nirmala UI (Modern Win)</option>
@@ -150,13 +150,13 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-gray-300 uppercase tracking-wider mb-1 font-mono">
+                  <label className="block text-xs font-bold text-fg uppercase tracking-wide mb-1">
                     FONT SIZE:
                   </label>
                   <select
                     value={config.fontSize}
                     onChange={(e) => setConfig({ ...config, fontSize: Number(e.target.value) })}
-                    className="w-full bg-[#12141A] border border-white/20 focus:border-[#FFB800] px-3 py-2 text-xs text-white font-bold uppercase outline-none"
+                    className="w-full bg-ink-900 border border-overlay/20 focus:border-brand px-3 py-2 text-xs text-strong font-bold uppercase outline-none"
                   >
                     <option value={10}>10 pt (Compact)</option>
                     <option value={11}>11 pt (Standard)</option>
@@ -167,33 +167,43 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
               </div>
 
               {/* Toggles */}
-              <div className="space-y-3 pt-3 border-t border-white/10 text-xs font-semibold">
-                <label className="flex items-center gap-2.5 text-gray-300 cursor-pointer">
+              <div className="space-y-3 pt-3 border-t border-overlay/10 text-xs font-semibold">
+                <label className="flex items-center gap-2.5 text-fg cursor-pointer">
                   <input
                     type="checkbox"
                     checked={config.includeHeaderLetterhead}
                     onChange={(e) => setConfig({ ...config, includeHeaderLetterhead: e.target.checked })}
-                    className="accent-[#FFB800]"
+                    className="accent-brand"
                   />
                   <span>தமிழ்நாடு அரசு தலைப்பு (OFFICIAL LETTERHEAD)</span>
                 </label>
 
-                <label className="flex items-center gap-2.5 text-gray-300 cursor-pointer">
+                <label className="flex items-center gap-2.5 text-fg cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={config.includeTitleHeading === true}
+                    onChange={(e) => setConfig({ ...config, includeTitleHeading: e.target.checked })}
+                    className="accent-brand"
+                  />
+                  <span>ஆவணத் தலைப்பைச் சேர் (ADD TITLE HEADING)</span>
+                </label>
+
+                <label className="flex items-center gap-2.5 text-fg cursor-pointer">
                   <input
                     type="checkbox"
                     checked={config.includeDocumentMetadata}
                     onChange={(e) => setConfig({ ...config, includeDocumentMetadata: e.target.checked })}
-                    className="accent-[#FFB800]"
+                    className="accent-brand"
                   />
                   <span>அரசாணை எண் & விவரப் பெட்டி (METADATA BOX)</span>
                 </label>
 
-                <label className="flex items-center gap-2.5 text-gray-300 cursor-pointer">
+                <label className="flex items-center gap-2.5 text-fg cursor-pointer">
                   <input
                     type="checkbox"
                     checked={config.includePronunciationAppendix}
                     onChange={(e) => setConfig({ ...config, includePronunciationAppendix: e.target.checked })}
-                    className="accent-[#FFB800]"
+                    className="accent-brand"
                   />
                   <span>ISO 15919 ஒலிபெயர்ப்பு & சொல் அகராதி (APPENDIX)</span>
                 </label>
@@ -201,33 +211,33 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
             </div>
 
             {/* Document Live Preview Sheet */}
-            <div className="bg-[#0A0B0E] text-white p-6 border border-white/10 max-h-[380px] overflow-y-auto text-xs leading-relaxed font-sans select-text">
+            <div className="bg-ink-950 text-strong p-6 border border-overlay/10 max-h-[380px] overflow-y-auto text-xs leading-relaxed font-sans select-text">
               {config.includeHeaderLetterhead && (
-                <div className="text-center pb-3 mb-3 border-b border-white/10">
-                  <h3 className="font-black text-sm text-[#FFB800] uppercase tracking-wide">{config.letterheadText}</h3>
-                  <p className="text-[11px] text-gray-400 font-mono mt-0.5">{config.subLetterheadText}</p>
+                <div className="text-center pb-3 mb-3 border-b border-overlay/10">
+                  <h3 className="font-extrabold text-sm text-accent uppercase tracking-wide">{config.letterheadText}</h3>
+                  <p className="text-[11px] text-muted font-mono mt-0.5">{config.subLetterheadText}</p>
                 </div>
               )}
 
-              <h2 className="text-center font-bold text-xs text-white mb-3 uppercase tracking-tight">
+              <h2 className="text-center font-bold text-xs text-strong mb-3 uppercase tracking-tight">
                 {config.documentTitle}
               </h2>
 
               {config.includeDocumentMetadata && (
-                <div className="bg-[#12141A] p-3 border border-white/10 mb-3 text-[11px] space-y-1 font-mono">
+                <div className="bg-ink-900 p-3 border border-overlay/10 mb-3 text-[11px] space-y-1 font-mono">
                   {result.metadata?.orderNumber && (
                     <div>
-                      <span className="font-bold text-[#FFB800]">ORDER NO:</span> {result.metadata.orderNumber}
+                      <span className="font-bold text-accent">ORDER NO:</span> {result.metadata.orderNumber}
                     </div>
                   )}
                   {result.metadata?.dateStr && (
                     <div>
-                      <span className="font-bold text-[#FFB800]">DATE:</span> {result.metadata.dateStr}
+                      <span className="font-bold text-accent">DATE:</span> {result.metadata.dateStr}
                     </div>
                   )}
                   {result.metadata?.subject && (
                     <div>
-                      <span className="font-bold text-[#FFB800]">SUBJECT:</span> {result.metadata.subject}
+                      <span className="font-bold text-accent">SUBJECT:</span> {result.metadata.subject}
                     </div>
                   )}
                 </div>
@@ -239,17 +249,17 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
                     key={i}
                     className={
                       l.type === 'HEADER'
-                        ? 'font-black text-[#FFB800]'
+                        ? 'font-extrabold text-accent'
                         : l.type === 'SIGNATURE'
-                        ? 'text-right font-bold text-gray-300'
-                        : 'text-gray-200'
+                        ? 'text-right font-bold text-fg'
+                        : 'text-strong'
                     }
                   >
                     {l.tamilText}
                   </p>
                 ))}
                 {result.lines.length > 8 && (
-                  <p className="text-[10px] text-gray-500 font-mono text-center pt-2">
+                  <p className="text-[10px] text-subtle font-mono text-center pt-2">
                     ... +{result.lines.length - 8} MORE LINES INCLUDED IN FINAL DOCX ...
                   </p>
                 )}
@@ -259,13 +269,13 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="p-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 bg-[#0A0B0E]">
+        <div className="p-6 border-t border-overlay/10 flex flex-col sm:flex-row items-center justify-between gap-3 bg-ink-950">
           <div className="flex items-center gap-2">
             <button
               onClick={handleDownloadTxt}
-              className="bg-white/10 hover:bg-white/20 text-white border border-white/20 px-4 py-2.5 text-xs font-bold uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer"
+              className="bg-overlay/10 hover:bg-overlay/20 text-strong border border-overlay/20 px-4 py-2.5 text-xs font-bold uppercase tracking-wide flex items-center gap-2 transition-all cursor-pointer"
             >
-              <FileCode className="w-3.5 h-3.5 text-[#FFB800]" />
+              <FileCode className="w-3.5 h-3.5 text-accent" />
               <span>.TXT பதிவிறக்கம் (PLAIN TEXT)</span>
             </button>
           </div>
@@ -273,7 +283,7 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
           <div className="flex items-center gap-3">
             <button
               onClick={onClose}
-              className="px-4 py-2.5 text-xs font-bold text-gray-400 hover:text-white uppercase tracking-wider cursor-pointer"
+              className="px-4 py-2.5 text-xs font-bold text-muted hover:text-strong uppercase tracking-wide cursor-pointer"
             >
               ரத்து (CANCEL)
             </button>
@@ -282,7 +292,7 @@ export const DocxExportModal: React.FC<DocxExportModalProps> = ({
               id="btn-confirm-docx-download"
               disabled={isExporting}
               onClick={handleDownloadDocx}
-              className="bg-[#00FF66] hover:bg-[#00e65c] text-black font-black px-6 py-2.5 text-xs uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-lg shadow-[#00FF66]/20"
+              className="bg-ok hover:bg-ok-hover text-black font-extrabold px-6 py-2.5 text-xs uppercase tracking-wide flex items-center gap-2 transition-all cursor-pointer shadow-lg shadow-ok/20"
             >
               {downloadSuccess ? (
                 <>

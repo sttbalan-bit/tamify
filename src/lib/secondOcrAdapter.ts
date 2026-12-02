@@ -23,6 +23,9 @@ export async function runSecondOcr(input: { data: Buffer; mimeType: string }): P
     const code = "import sys,json; from tamil_ocr_engine import run_offline_ocr; print(json.dumps(run_offline_ocr(sys.argv[1]),ensure_ascii=False))";
     const output = await new Promise<string>((resolve, reject) => {
       const child = spawn(python, ['-c', code, filePath], { cwd: path.join(process.cwd(), 'python_offline_suite') });
+      const timeoutMs = Number(process.env.SECOND_OCR_TIMEOUT_MS) || 60000;
+      const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`Python OCR timed out after ${timeoutMs}ms`)); }, timeoutMs);
+      child.on('close', () => clearTimeout(timer));
       let stdout = ''; let stderr = '';
       child.stdout.on('data', chunk => { stdout += chunk; }); child.stderr.on('data', chunk => { stderr += chunk; });
       child.on('error', reject); child.on('close', exit => exit === 0 ? resolve(stdout) : reject(new Error(stderr || `Python exited ${exit}`)));
@@ -36,6 +39,7 @@ export async function runSecondOcr(input: { data: Buffer; mimeType: string }): P
 }
 
 export function compareOcrCandidates(geminiText: string, tesseract: SecondOcrResult): DisagreementDiagnostics {
+  if (!tesseract.available) return { exactLineAgreement: 0, wordDisagreementCount: 0, tamilWordDisagreementCount: 0, numericDateDisagreementCount: 0, boundingBoxOverlap: null };
   const geminiLines = geminiText.split('\n').filter(Boolean); const tessLines = tesseract.text.split('\n').filter(Boolean);
   const exactLineAgreement = Math.min(geminiLines.length, tessLines.length) === 0 ? 0 : geminiLines.filter((line, i) => line === tessLines[i]).length;
   const geminiWords = wordsOf(geminiText); const max = Math.max(geminiWords.length, tesseract.words.length); let wordDisagreementCount = 0; let tamilWordDisagreementCount = 0; let numericDateDisagreementCount = 0;

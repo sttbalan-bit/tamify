@@ -5,11 +5,19 @@
  */
 import { OCRProcessResult } from '../types';
 import { getStoredGeminiKey } from './androidBridge';
-import { runDeterministicOfflineOcr } from './clientOcrEngine';
-import { generateTamilDocxBlob } from './docxGenerator';
 import { callGeminiWithFallback } from './geminiRestClient';
+import {
+  OfficialLetter,
+  buildOfficialLetterDocx,
+  composeReply,
+  emptyLetter,
+  formatOfficialLetter,
+  parseOfficialLetter,
+  postOf
+} from './officialLetter';
 
 export type ReplyStance =
+  | 'SUBMIT_DETAILS'
   | 'APPROVE'
   | 'ACKNOWLEDGE_REVIEW'
   | 'REQUEST_CLARIFICATION'
@@ -25,6 +33,12 @@ export interface ExtractedLetterBrief {
   subject: string;
   referenceLine: string;
   coreRequestSummary: string;
+  /** Address lines of the uploaded letter's அனுப்புநர் (becomes our பெறுநர்). */
+  senderLines?: string[];
+  /** Address lines of the uploaded letter's பெறுநர் (becomes our அனுப்புநர்). */
+  recipientLines?: string[];
+  /** Full structure of the uploaded letter. */
+  letter?: OfficialLetter;
 }
 
 export interface ReturnLetterOptions {
@@ -32,8 +46,14 @@ export interface ReturnLetterOptions {
   language: ReplyLanguage;
   replyFromName?: string;
   replyFromDesignation?: string;
+  /** Full multi-line sender address block (அனுப்புநர்). Overrides name/designation in the From block. */
+  fromAddress?: string;
+  /** Full multi-line recipient address block (பெறுநர்). Overrides the extracted original sender. */
+  toAddress?: string;
   replyRefNumber?: string;
   customInstruction?: string;
+  /** இணைப்பு line, e.g. "1. மாணவர்கள் விவரங்கள் பட்டியல்". */
+  enclosure?: string;
 }
 
 export interface ReturnLetterDraft {
@@ -41,6 +61,8 @@ export interface ReturnLetterDraft {
   bodyText: string;
   generatedBy: 'GEMINI_AI' | 'OFFLINE_TEMPLATE';
   brief: ExtractedLetterBrief;
+  /** Structured reply (the same content as bodyText, in the official layout). */
+  letter?: OfficialLetter;
 }
 
 export function extractLetterBrief(result: OCRProcessResult): ExtractedLetterBrief {
@@ -78,6 +100,13 @@ export function extractLetterBrief(result: OCRProcessResult): ExtractedLetterBri
     }
   }
 
+  // Structural parse of the official letter layout (handles side-by-side அனுப்புநர் | பெறுநர் columns).
+  const letter = parseOfficialLetter(result.lines.map((l) => l.tamilText));
+  if (letter.fromLines.length) originalSender = letter.fromLines.join(', ');
+  if (letter.toLines.length) originalRecipient = letter.toLines.join(', ');
+  if (letter.subject) subject = letter.subject;
+  if (letter.references.length) referenceLine = letter.references.join('; ');
+
   const bodyLines = lines.filter(
     (l) =>
       !/^(அனுப்புநர்|பெறுநர்|பொருள்|பார்வை|From|To|Subject|Reference|\/\/)/i.test(l)
@@ -92,130 +121,75 @@ export function extractLetterBrief(result: OCRProcessResult): ExtractedLetterBri
     originalSender: originalSender || (result.metadata?.signatory ? cleanText(result.metadata.signatory) : '') || 'அனுப்புநர்',
     originalRecipient:
       originalRecipient || (result.metadata?.department ? cleanText(result.metadata.department) : '') || 'தொடர்புடைய அலுவலர்',
-    referenceNumber: referenceNumber || 'முந்தைய கடிதம்',
-    letterDate,
+    referenceNumber: letter.refNo || referenceNumber || 'முந்தைய கடிதம்',
+    letterDate: letter.date || letterDate,
     subject: subject || result.metadata?.documentTitle || 'கடிதப் பொருள்',
     referenceLine,
-    coreRequestSummary
+    coreRequestSummary: letter.body[0]?.slice(0, 220) || coreRequestSummary,
+    senderLines: letter.fromLines,
+    recipientLines: letter.toLines,
+    letter
   };
+}
+
+/** Rebuilds the incoming letter structure from a (possibly user-edited) brief. */
+function incomingFromBrief(brief: ExtractedLetterBrief): OfficialLetter {
+  const base = brief.letter ? { ...brief.letter } : emptyLetter();
+  const split = (s: string) => s.split(/\s*,\s*(?=\S)/).map((x) => x.trim()).filter(Boolean);
+  // The brief fields are editable in the UI; they win over the parsed structure.
+  base.fromLines = brief.senderLines?.length && brief.senderLines.join(', ') === brief.originalSender ? brief.senderLines : split(brief.originalSender);
+  base.toLines = brief.recipientLines?.length && brief.recipientLines.join(', ') === brief.originalRecipient ? brief.recipientLines : split(brief.originalRecipient);
+  base.subject = brief.subject;
+  base.refNo = brief.referenceNumber === 'முந்தைய கடிதம்' ? base.refNo : brief.referenceNumber;
+  base.date = brief.letterDate || base.date;
+  return base;
 }
 
 export function buildOfflineReturnLetterDraft(
   result: OCRProcessResult,
   options: ReturnLetterOptions,
-  briefInput?: ExtractedLetterBrief
+  briefInput?: ExtractedLetterBrief,
+  bodyOverride?: string[],
+  subjectOverride?: string
 ): ReturnLetterDraft {
   const brief = briefInput || extractLetterBrief(result);
-  const todayStr = new Date().toLocaleDateString('en-IN');
-  const replyFrom =
-    [options.replyFromName, options.replyFromDesignation].filter(Boolean).join(', ') ||
-    brief.originalRecipient;
-  const replyTo = brief.originalSender;
-  const refCite = [brief.referenceNumber, brief.letterDate].filter(Boolean).join(' • நாள்: ');
+  const incoming = incomingFromBrief(brief);
+  const english = options.language === 'ENGLISH';
 
-  if (options.language === 'ENGLISH') {
-    const decisionPara = {
-      APPROVE:
-        'After careful verification of the cited records and enclosures, your request has been approved. Necessary administrative action is hereby ordered accordingly.',
-      ACKNOWLEDGE_REVIEW:
-        'Receipt of your letter referenced above is hereby acknowledged. The matter is currently under administrative scrutiny, and final orders will be communicated in due course.',
-      REQUEST_CLARIFICATION:
-        'Upon scrutinizing your representation, additional supporting documents / clarifications are required to proceed further. Kindly furnish the attested copies within 7 working days.',
-      DECLINE:
-        'After examining the existing rules and records, I regret to inform you that your request cannot be acceded to under the extant guidelines.'
-    }[options.stance];
+  // Our அனுப்புநர் = the uploaded letter's பெறுநர் (unless the user typed/dictated one);
+  // our பெறுநர் = the uploaded letter's அனுப்புநர்.
+  const fallbackFrom = [options.replyFromName, options.replyFromDesignation].filter(Boolean).join('\n');
+  const fromAddress = options.fromAddress?.trim() || (incoming.toLines.length ? '' : fallbackFrom);
 
-    const extra = options.customInstruction?.trim()
-      ? `\nAdditional Remarks: ${options.customInstruction.trim()}\n`
-      : '';
-
-    const bodyText = `OFFICIAL REPLY LETTER
-
-From:
-${replyFrom}
-
-To:
-${replyTo}
-
-Ref No: ${options.replyRefNumber || 'Rc.No. / Reply / ' + new Date().getFullYear()} | Date: ${todayStr}
-
-Sir / Madam,
-
-Sub: ${brief.subject} — Reply — Reg.
-Ref: Your Letter ${brief.referenceNumber} dated ${brief.letterDate}.
-
-With reference to your letter cited above regarding "${brief.coreRequestSummary}", you are informed as follows:
-
-${decisionPara}
-${extra}
-Yours faithfully,
-
-${options.replyFromDesignation || 'Authorized Signatory'}`;
-
-    return {
-      title: `Reply - ${brief.subject.slice(0, 40)}`,
-      bodyText,
-      generatedBy: 'OFFLINE_TEMPLATE',
-      brief
-    };
+  const extra: string[] = [];
+  if (options.customInstruction?.trim()) extra.push(options.customInstruction.trim());
+  if (options.language === 'BILINGUAL' && !bodyOverride) {
+    extra.push(
+      `(English summary: Reply to letter ${incoming.refNo || ''}${incoming.date ? ` dated ${incoming.date}` : ''} regarding "${incoming.subject}". ` +
+        { SUBMIT_DETAILS: 'Details are enclosed.', APPROVE: 'Request approved.', ACKNOWLEDGE_REVIEW: 'Acknowledged; action in progress.', REQUEST_CLARIFICATION: 'Further details requested.', DECLINE: 'Request declined as per rules.' }[options.stance] +
+        ')'
+    );
   }
 
-  const tamilDecision = {
-    APPROVE:
-      'பார்வையில் காணும் தங்களின் கடிதம் மற்றும் இணைப்பு ஆவணங்கள் கவனமாகப் பரிசீலிக்கப்பட்டு, தங்களின் கோரிக்கைக்கு ஒப்புதல் அளிக்கப்படுகிறது. அதன்படி உரிய மேல் நடவடிக்கை எடுக்க ஆணையிடப்படுகிறது.',
-    ACKNOWLEDGE_REVIEW:
-      'பார்வையில் காணும் தங்களின் கடிதம் இவ்வலுவலகத்தில் பெற்றுக்கொள்ளப்பட்டது. அக்கடிதத்தில் கோரப்பட்டுள்ள பொருள் குறித்து உரிய ஆவணங்கள் சரிபார்க்கப்பட்டு வருகின்றன; பரிசீலனைக்குப் பின்னர் இறுதி ஆணை வழங்கப்படும்.',
-    REQUEST_CLARIFICATION:
-      'பார்வையில் காணும் தங்களின் கடிதத்தின் மீது மேல் நடவடிக்கை மேற்கொள்ள, தொடர்புடைய சான்றளிக்கப்பட்ட கூடுதல் ஆவணங்கள் மற்றும் விளக்க அறிக்கையை 7 வேலை நாட்களுக்குள் சமர்ப்பிக்குமாறு கேட்டுக்கொள்ளப்படுகிறது.',
-    DECLINE:
-      'பார்வையில் காணும் தங்களின் கடிதம் நடைமுறையில் உள்ள அரசு விதிகளின்படி ஆய்வு செய்யப்பட்டது. தற்போதைய விதிமுறைகளின்படி தங்களின் கோரிக்கையை ஏற்க இயலாது என்பதை வருத்தத்துடன் தெரிவித்துக்கொள்கிறோம்.'
-  }[options.stance];
+  const letter = composeReply(incoming, {
+    stance: options.stance,
+    english,
+    fromAddress,
+    toAddress: options.toAddress,
+    refNo: options.replyRefNumber,
+    enclosure: options.enclosure,
+    extraParagraph: extra.join(' '),
+    bodyOverride,
+    subjectOverride
+  });
 
-  const extraTamil = options.customInstruction?.trim()
-    ? `\nகூடுதல் குறிப்பு: ${options.customInstruction.trim()}\n`
-    : '';
-
-  const bilingualSection =
-    options.language === 'BILINGUAL'
-      ? `\n--------------------------------------------------\n[ENGLISH SUMMARY FOR RECORD]\nSub: ${brief.subject}\nRef: Letter ${brief.referenceNumber} (${brief.letterDate})\nAction: ${
-          options.stance === 'APPROVE'
-            ? 'Request Approved.'
-            : options.stance === 'ACKNOWLEDGE_REVIEW'
-            ? 'Acknowledged & Under Review.'
-            : options.stance === 'REQUEST_CLARIFICATION'
-            ? 'Additional documents / clarification requested.'
-            : 'Request declined as per extant rules.'
-        }\n`
-      : '';
-
-  const bodyText = `பதில் கடிதம் (OFFICIAL RETURN LETTER)
-
-அனுப்புநர்
-${replyFrom}
-
-பெறுநர்
-${replyTo}
-
-ந.க.எண்: ${options.replyRefNumber || `பதில்/${new Date().getFullYear()}`}    நாள்: ${todayStr}
-
-மதிப்பிற்குரிய ஐயா / அம்மையீர்,
-
-பொருள்: ${brief.subject} - பதில் தெரிவித்தல் - தொடர்பாக.
-பார்வை: தங்களின் கடிதம் (${refCite}).
-
-மேற்காணும் பொருள் தொடர்பாக, பார்வையில் காணும் தங்களின் கடிதத்தில் குறிப்பிடப்பட்டுள்ள ("${brief.coreRequestSummary}") விவரங்களின் அடிப்படையில் பின்வருமாறு தெரிவிக்கப்படுகிறது:
-
-${tamilDecision}
-${extraTamil}${bilingualSection}
-தங்கள் உண்மையுள்ள,
-
-${options.replyFromDesignation || 'அலுவலர் கையொப்பம்'}`;
-
+  const post = postOf(letter.fromLines) || (english ? 'Reply' : 'பதில்');
   return {
-    title: `பதில்_கடிதம்_${brief.subject.slice(0, 30)}`,
-    bodyText,
-    generatedBy: 'OFFLINE_TEMPLATE',
-    brief
+    title: english ? `Reply - ${incoming.subject.slice(0, 40)}` : `பதில்_${(incoming.subject || post).slice(0, 30)}`,
+    bodyText: formatOfficialLetter(letter, english),
+    generatedBy: bodyOverride ? 'GEMINI_AI' : 'OFFLINE_TEMPLATE',
+    brief,
+    letter
   };
 }
 
@@ -233,6 +207,7 @@ export async function generateReturnLetterDraft(
 
   try {
     const stanceDesc = {
+      SUBMIT_DETAILS: 'Submit the details / documents asked for in the incoming letter (they are enclosed), humbly forwarded.',
       APPROVE: 'Approve the request clearly and state next administrative steps.',
       ACKNOWLEDGE_REVIEW: 'Acknowledge receipt politely and state the file is under review.',
       REQUEST_CLARIFICATION: 'Request missing supporting documents / clarification within 7 days.',
@@ -241,56 +216,56 @@ export async function generateReturnLetterDraft(
 
     const langInstruction =
       options.language === 'ENGLISH'
-        ? 'Draft the complete official reply letter in formal administrative English.'
+        ? 'Write in formal Indian administrative English.'
         : options.language === 'BILINGUAL'
-        ? 'Draft the complete official reply letter in formal Tamil Nadu Government Tamil format followed by a concise English official summary.'
-        : 'Draft the complete formal Tamil Nadu official reply letter (அனுப்புநர், பெறுநர், ந.க.எண், நாள், பொருள், பார்வை, உடல், தங்கள் உண்மையுள்ள) in standard Unicode Tamil.';
+        ? 'Write in formal Tamil Nadu Government Tamil, then add one short English summary paragraph.'
+        : 'Write in formal Tamil Nadu Government office Tamil (Unicode), in the style "… இத்துடன் இணைக்கப்பட்டு தங்களுக்குப் பணிந்து அனுப்பப்படுகிறது."';
 
-    const prompt = `You are a Senior Government & Legal Administrative Officer drafting an authentic Return (Reply) Letter.
+    const prompt = `You are drafting the BODY of an official reply letter from a Tamil Nadu government office/school.
+The address blocks, reference line, salutation, enclosure and signature are added automatically — do NOT write them.
 
-ORIGINAL UPLOADED LETTER METADATA:
-- Original Sender: ${brief.originalSender}
-- Original Recipient: ${brief.originalRecipient}
-- Reference / Order No: ${brief.referenceNumber}
-- Original Date: ${brief.letterDate}
+INCOMING LETTER (we are replying to it):
+- From: ${brief.originalSender}
+- To (us): ${brief.originalRecipient}
+- Ref No: ${brief.referenceNumber}  Date: ${brief.letterDate}
 - Subject: ${brief.subject}
-
-ORIGINAL LETTER CONTENT:
+- Full text:
 ${result.fullUnicodeText.slice(0, 6000)}
 
-REPLY REQUIREMENTS:
+REPLY:
+- Stance: ${stanceDesc}
 - ${langInstruction}
-- Decision / Stance: ${stanceDesc}
-- Reply Sender (From): ${[options.replyFromName, options.replyFromDesignation].filter(Boolean).join(', ') || brief.originalRecipient}
-- Reply To (Recipient): ${brief.originalSender}
-- Reply Reference No: ${options.replyRefNumber || `Reply/${new Date().getFullYear()}`}
-- Extra User Instructions: ${options.customInstruction || 'None'}
+- Extra instructions from the user: ${options.customInstruction || 'None'}
+- Enclosure we attach: ${options.enclosure || 'None'}
 
-Respond in JSON with fields: title (short document title) and bodyText (clean formatted letter ready for DOCX export, no markdown asterisks).`;
+Return JSON: "subject" = the reply subject line in the same style as the incoming one, ending with "– சார்பு." (or "– Reg." in English), changing requests like "கோருதல்" to "அனுப்புதல்";
+"bodyParagraphs" = 1 to 3 short formal paragraphs only (no From/To, no "ஐயா", no signature, no headers/footers, no markdown).`;
 
-    const aiResult = await callGeminiWithFallback<{ title?: string; bodyText?: string }>({
+    const aiResult = await callGeminiWithFallback<{ subject?: string; bodyParagraphs?: string[] }>({
       apiKey,
       parts: [{ text: prompt }],
       temperature: 0.2,
       responseSchema: {
         type: 'object',
         properties: {
-          title: { type: 'string' },
-          bodyText: { type: 'string' }
+          subject: { type: 'string' },
+          bodyParagraphs: { type: 'array', items: { type: 'string' } }
         },
-        required: ['title', 'bodyText']
+        required: ['subject', 'bodyParagraphs']
       },
       timeoutMs: 45000
     });
 
     const parsed = aiResult?.parsedData;
-    if (parsed?.bodyText) {
-      return {
-        title: parsed.title || `பதில் கடிதம் - ${brief.subject}`,
-        bodyText: parsed.bodyText,
-        generatedBy: 'GEMINI_AI',
-        brief
-      };
+    const paras = (parsed?.bodyParagraphs || []).map((p) => p.replace(/\*+/g, '').trim()).filter(Boolean);
+    if (paras.length) {
+      return buildOfflineReturnLetterDraft(
+        result,
+        { ...options, customInstruction: undefined },
+        brief,
+        paras,
+        parsed?.subject?.replace(/\*+/g, '').trim()
+      );
     }
   } catch (err) {
     console.warn('Gemini reply draft fallback to offline template:', err);
@@ -303,17 +278,8 @@ export async function generateReturnLetterDocxBlob(
   draft: ReturnLetterDraft,
   fontFamily: 'TAU-Marutham' | 'Nirmala UI' | 'Noto Sans Tamil' | 'Latha' = 'TAU-Marutham'
 ): Promise<Blob> {
-  const ocrLike = runDeterministicOfflineOcr(draft.bodyText, 'UNICODE', draft.title);
-  return await generateTamilDocxBlob(ocrLike, {
-    documentTitle: draft.title,
-    fontSize: 12,
-    fontFamily,
-    includeHeaderLetterhead: false,
-    includeDocumentMetadata: false,
-    tableBorderColor: 'CBD5E0',
-    lineSpacing: 1.2,
-    pageOrientation: 'portrait',
-    includePronunciationAppendix: false,
-    includeConfidenceSummary: false
-  });
+  // The editable text is the source of truth: re-read it into the official layout.
+  const english = /^\s*From\b/i.test(draft.bodyText);
+  const letter = parseOfficialLetter(draft.bodyText);
+  return buildOfficialLetterDocx(letter, { font: fontFamily, fontSizePt: 11, english });
 }

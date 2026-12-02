@@ -15,6 +15,7 @@ import { SAMPLE_DOCUMENTS } from './src/lib/sampleDocuments';
 import { jsPDF } from 'jspdf';
 import { extractPdfFromBytes } from './src/lib/pdfExtractor';
 import { runTamifyOcrEnsemble } from './src/lib/clientOcrEngine';
+import { cleanTesseractTamil } from './src/lib/offlineOcrEngine';
 
 interface TestCaseResult {
   name: string;
@@ -510,8 +511,12 @@ const replyDraft = buildOfflineReturnLetterDraft(parsedDoc, {
   replyFromDesignation: 'துணைச் செயலாளர்'
 }, letterBrief);
 assert(
-  replyDraft.bodyText.includes('பதில் கடிதம்') && replyDraft.bodyText.includes(letterBrief.originalSender) && replyDraft.bodyText.includes('ஒப்புதல்'),
-  'buildOfflineReturnLetterDraft generates formal Tamil reply addressing original sender & stance'
+  /அனுப்புநர்\nவருவாய்த்துறை செயலாளர்/.test(replyDraft.bodyText) &&
+    /பெறுநர்\nமாவட்ட ஆட்சியர், சென்னை\./.test(replyDraft.bodyText) &&
+    replyDraft.bodyText.includes('மாவட்ட ஆட்சியரின் கடித ந.க.எண். 142') &&
+    replyDraft.bodyText.includes('ஒப்புதல்'),
+  'Reply letter swaps addresses (incoming பெறுநர் → our அனுப்புநர், incoming அனுப்புநர் → our பெறுநர்) and cites the incoming letter',
+  replyDraft.bodyText.slice(0, 200)
 );
 
 // Verify DOCX XML styling & table borders (async IIFE before summary)
@@ -1173,6 +1178,274 @@ await (async () => {
     'Multi-partition tables consolidate onto 1 sheet with single header, recover data-row headers, prune empty cols, and delete all blank rows',
     `sheets=${partWb.SheetNames.length}, rows=${partRows.length}, partRows=${JSON.stringify(partRows)}`
   );
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 17: Offline OCR helpers & second-OCR diagnostics
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 17: Offline OCR Helpers & Diagnostics ---');
+{
+  // Unicode escapes keep the Tamil inputs byte-exact regardless of shell transport (see CYCLE_20_DIAGNOSIS.md).
+  const spaced = 'த ிருமணம ் ||| அரசு';
+  const cleaned = cleanTesseractTamil(spaced);
+  assert(
+    cleaned === 'திருமணம் அரசு',
+    'cleanTesseractTamil rejoins detached vowel signs and strips table-rule pipes',
+    JSON.stringify(cleaned)
+  );
+
+  const unavailable = compareOcrCandidates('அரசு 2024', unavailableSecondOcr('not installed'));
+  assert(
+    unavailable.wordDisagreementCount === 0 &&
+      unavailable.tamilWordDisagreementCount === 0 &&
+      unavailable.boundingBoxOverlap === null,
+    'compareOcrCandidates reports no disagreements when the second OCR engine is unavailable',
+    JSON.stringify(unavailable)
+  );
+
+  assert(
+    numberToTamilNumerals(2024, false) === '௨௦௨௪' && parseTamilNumerals('௨௦௨௪') === '2024',
+    'Quick text tools: Tamil numeral round-trip (2024 <-> positional Tamil digits)'
+  );
+}
+
+// -------------------------------------------------------------
+// TEST GROUP 18: PDF Studio (split/merge/extract), voice typing, header-free DOCX & reply addresses
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 18: PDF Studio, Voice Typing, Clean DOCX ---');
+await (async () => {
+  const { splitPlan, partName } = await import('./src/organizer/organizerLogic');
+  const { PdfLibEngine } = await import('./src/organizer/pdfLibEngine');
+  const { PDFDocument } = await import('pdf-lib');
+  const { applySpokenPunctuation, appendDictation } = await import('./src/lib/voiceInput');
+
+  const each = splitPlan(5, 'each');
+  assert('parts' in each && each.parts.length === 5 && each.parts[4][0] === 5, 'splitPlan "each" makes one file per page');
+  const every = splitPlan(7, 'every', 3);
+  assert(
+    'parts' in every && JSON.stringify(every.parts) === '[[1,2,3],[4,5,6],[7]]',
+    'splitPlan "every 3" chunks 7 pages into 3+3+1',
+    JSON.stringify(every)
+  );
+  const ranges = splitPlan(10, 'ranges', 1, '1-2, 5, 8-10');
+  assert(
+    'parts' in ranges && JSON.stringify(ranges.parts) === '[[1,2],[5],[8,9,10]]',
+    'splitPlan "ranges" makes one file per range'
+  );
+  assert('error' in splitPlan(4, 'ranges', 1, '3-9'), 'splitPlan rejects out-of-range input');
+  assert(
+    partName('report', [1, 2, 3]) === 'report_p1-3.pdf' &&
+      partName('report', [5]) === 'report_p5.pdf' &&
+      partName('report', [2, 3, 5]) === 'report_p2-3_5.pdf',
+    'partName builds readable output file names'
+  );
+
+  // Real split / merge / extract on pdf-lib (web engine)
+  const mk = async (n: number, w: number) => {
+    const d = await PDFDocument.create();
+    for (let i = 1; i <= n; i++) d.addPage([w + i, 300]);
+    return d.save();
+  };
+  const engine = new PdfLibEngine();
+  const a = await engine.register(await mk(4, 100));
+  const b = await engine.register(await mk(2, 200));
+  const merged = await engine.merge([a.docId, b.docId]);
+  assert(merged.pages === 6 && merged.sizes[4][0] === 201, 'PDF merge concatenates documents in order', JSON.stringify(merged.sizes));
+  const plan = splitPlan(merged.pages, 'every', 4);
+  const parts = 'parts' in plan ? await Promise.all(plan.parts.map((p) => engine.assemble(merged.docId, p))) : [];
+  assert(
+    parts.length === 2 && parts[0].pages === 4 && parts[1].pages === 2 && parts[1].sizes[0][0] === 201,
+    'PDF split produces correct page groups'
+  );
+  const extracted = await engine.assemble(merged.docId, [2, 6]);
+  assert(
+    extracted.pages === 2 && extracted.sizes[0][0] === 102 && extracted.sizes[1][0] === 202,
+    'PDF extract keeps only the selected pages'
+  );
+
+  // Voice typing helpers
+  assert(
+    applySpokenPunctuation('உதவி இயக்குநர் கமா அடுத்த வரி காஞ்சிபுரம் புள்ளி') === 'உதவி இயக்குநர்,\nகாஞ்சிபுரம்.',
+    'Spoken punctuation: கமா → , and அடுத்த வரி → new line',
+    JSON.stringify(applySpokenPunctuation('உதவி இயக்குநர் கமா அடுத்த வரி காஞ்சிபுரம் புள்ளி'))
+  );
+  assert(
+    applySpokenPunctuation('12 comma Big Street new line Chennai') === '12, Big Street\nChennai',
+    'Spoken punctuation works for English dictation'
+  );
+  assert(
+    appendDictation('', ' முதல்') === 'முதல்' &&
+      appendDictation('திரு.', 'முருகன்') === 'திரு. முருகன்' &&
+      appendDictation('முகவரி\n', 'சென்னை') === 'முகவரி\nசென்னை' &&
+      appendDictation('தெரு', ', சென்னை') === 'தெரு, சென்னை',
+    'appendDictation joins dictated chunks with correct spacing'
+  );
+
+  // DOCX output must carry no header/footer text
+  const cleanDocx = await generateTamilDocxBlob(parsedDoc, {
+    documentTitle: 'Clean Export',
+    fontSize: 12,
+    fontFamily: 'TAU-Marutham',
+    includeHeaderLetterhead: true,
+    includeDocumentMetadata: true,
+    tableBorderColor: '334155',
+    lineSpacing: 1.2,
+    pageOrientation: 'portrait',
+    includePronunciationAppendix: false,
+    includeConfidenceSummary: false
+  });
+  const z = await JSZip.loadAsync(await cleanDocx.arrayBuffer());
+  const names = Object.keys(z.files);
+  const docXml = (await z.file('word/document.xml')?.async('string')) || '';
+  assert(
+    !names.some((n) => /word\/(header|footer)\d*\.xml/.test(n)) && !/headerReference|footerReference/.test(docXml),
+    'DOCX export contains no header or footer parts',
+    names.join(', ')
+  );
+  assert(
+    !docXml.includes('Tamil Unicode Export') && !docXml.includes('Clean Export') && !docXml.includes('பக்கம்'),
+    'DOCX body has no export banner, page-number text or auto title by default'
+  );
+  const plainBody = runDeterministicOfflineOcr('இது ஒரு சாதாரண பத்தி. தலைப்பு இல்லை.', 'UNICODE' as any, 'x');
+  plainBody.lines = plainBody.lines.map((l: any) => ({ ...l, type: 'PARAGRAPH' }));
+  plainBody.metadata = { ...(plainBody.metadata as any), documentTitle: '' };
+  const titled = await generateTamilDocxBlob(plainBody, {
+    documentTitle: 'Titled Export',
+    fontSize: 12,
+    fontFamily: 'TAU-Marutham',
+    includeTitleHeading: true
+  } as any);
+  const titledXml = (await (await JSZip.loadAsync(await titled.arrayBuffer())).file('word/document.xml')?.async('string')) || '';
+  assert(titledXml.includes('Titled Export'), 'DOCX title heading is still available when explicitly enabled');
+
+  // Reply letter: From / To addresses used verbatim, no title banner
+  const addressed = buildOfflineReturnLetterDraft(
+    parsedDoc,
+    {
+      stance: 'APPROVE',
+      language: 'TAMIL',
+      replyFromDesignation: 'துணைச் செயலாளர்',
+      fromAddress: 'உதவி இயக்குநர்,\nகாஞ்சிபுரம் – 631 501.',
+      toAddress: 'திரு. க. முருகன்,\n12, பெரிய தெரு, செங்கல்பட்டு.'
+    },
+    letterBrief
+  );
+  assert(
+    addressed.bodyText.includes('காஞ்சிபுரம் – 631 501.') && addressed.bodyText.includes('12, பெரிய தெரு, செங்கல்பட்டு.'),
+    'Reply letter uses the dictated From and To addresses verbatim'
+  );
+  assert(
+    !/OFFICIAL (REPLY|RETURN) LETTER/.test(addressed.bodyText),
+    'Reply letter body has no title/header banner text'
+  );
+
+  // tamify+ organizer / reader suites (standalone node:assert scripts)
+  for (const f of ['./tests/organizerLogic.test.ts', './tests/pdfLibEngine.test.ts', './tests/readerLogic.test.ts']) {
+    try {
+      await import(f);
+      assert(true, `Suite ${f} passes`);
+    } catch (e: any) {
+      assert(false, `Suite ${f} passes`, e?.message);
+    }
+  }
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 19: Official reply letters (model format, address swap, garbled TAU-Marutham PDFs)
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 19: Official Reply Letter Format ---');
+await (async () => {
+  const { assessTamilTextIntegrity } = await import('./src/lib/tamilTextIntegrity');
+  const { parseOfficialLetter, composeReply, formatOfficialLetter, buildOfficialLetterDocx, replySubject, tamilGenitive } = await import(
+    './src/lib/officialLetter'
+  );
+  const { layoutTextFromLines } = await import('./src/lib/ocrLayout');
+
+  // Text layer of a Word→PDF letter in TAU-Marutham (exactly as pdf.js extracts it)
+  const garbled =
+    'அனுப்புநர் | பெறுநர்\nதிருமதி. செல்வி | முதன்மமக் கல்வி அலுவலர்\nதமலமம ஆசிரியர். | முதன்மமக் கல்வி அலுவலகம்\nஅரசு மமல்நிமலப்ளெ்ளி, | ஈமரோடு.\nந.க.எண்: 130/2026 நோள்: 19-11-2026\nஐயோ,\nபெோருள்: | ளெ்ளிக்கல்வி – ஈமரோடு மோவட்டம் – அரசு மமல்நிமலப்ளெ்ளியில் நூலக வோர விழோ மெோட்டி நடத்திய விவரம் அனுப்புதல் -சோர்பு.';
+  const clean =
+    'அனுப்புநர் | பெறுநர்\nதிருமதி. செல்வி | முதன்மைக் கல்வி அலுவலர்\nதலைமை ஆசிரியர். | முதன்மைக் கல்வி அலுவலகம்\nஅரசு மேல்நிலைப்பள்ளி, | ஈரோடு.\nந.க.எண்: 130/2026 நாள்: 19-11-2026\nஐயா,\nபொருள்: | பள்ளிக்கல்வி – ஈரோடு மாவட்டம் – அரசு மேல்நிலைப்பள்ளியில் நூலக வார விழா போட்டி நடத்திய விவரம் அனுப்புதல் - சார்பு.';
+  assert(assessTamilTextIntegrity(garbled).broken, 'Garbled TAU-Marutham PDF text layer is detected (needs OCR)', JSON.stringify(assessTamilTextIntegrity(garbled)));
+  assert(!assessTamilTextIntegrity(clean).broken, 'Correct Unicode Tamil letter is not flagged as garbled');
+  const sampleFlags = SAMPLE_DOCUMENTS.filter((d) => d.rawText && assessTamilTextIntegrity(d.rawText).broken && /[஀-௿]/.test(d.rawText)).map((d) => d.id);
+  assert(sampleFlags.length === 0, 'No built-in Unicode sample document is falsely flagged as garbled', sampleFlags.join(', '));
+
+  // Incoming letter: CEO → school (side-by-side address columns as extracted from a PDF)
+  const incoming = parseOfficialLetter([
+    'அனுப்புநர் | பெறுநர்',
+    'முனைவர். க. இராமன், | தலைமை ஆசிரியர்,',
+    'முதன்மைக் கல்வி அலுவலர், | அரசு மேல்நிலைப்பள்ளி,',
+    'ஈரோடு. | பனையூர்.',
+    '',
+    'ந.க.எண். 14320/அ6/2026 நாள்: 18.11.2026',
+    'ஐயா,',
+    'பொருள்: பள்ளிக்கல்வி – ஈரோடு மாவட்டம் – நூலக வார விழா போட்டி நடத்திய',
+    'விவரம் கோருதல் – சார்பு.',
+    '**********',
+    'போட்டிகளில் முதல் மூன்று இடங்கள் பிடித்த மாணவர்களின் விவரங்களை உடனடியாக அனுப்புமாறு கேட்டுக்கொள்ளப்படுகிறது.',
+    '',
+    'முதன்மைக் கல்வி அலுவலர்,',
+    'ஈரோடு.'
+  ]);
+  assert(
+    JSON.stringify(incoming.fromLines) === JSON.stringify(['முனைவர். க. இராமன்,', 'முதன்மைக் கல்வி அலுவலர்,', 'ஈரோடு.']) &&
+      JSON.stringify(incoming.toLines) === JSON.stringify(['தலைமை ஆசிரியர்,', 'அரசு மேல்நிலைப்பள்ளி,', 'பனையூர்.']),
+    'Side-by-side அனுப்புநர் | பெறுநர் columns are separated into two address blocks',
+    JSON.stringify([incoming.fromLines, incoming.toLines])
+  );
+  assert(
+    incoming.refNo === '14320/அ6/2026' && incoming.date === '18.11.2026' && incoming.subject.endsWith('விவரம் கோருதல் – சார்பு.'),
+    'Incoming ந.க.எண், நாள் and multi-line பொருள் are parsed',
+    JSON.stringify([incoming.refNo, incoming.date, incoming.subject])
+  );
+
+  const reply = composeReply(incoming, {
+    stance: 'SUBMIT_DETAILS',
+    refNo: 'ந.க.எண். 130/2026',
+    date: '19-11-2026',
+    enclosure: '1. மாணவர்கள் விவரங்கள் பட்டியல்'
+  });
+  assert(
+    reply.fromLines[0] === 'தலைமை ஆசிரியர்,' && reply.toLines[1] === 'முதன்மைக் கல்வி அலுவலர்,',
+    'Reply swaps addresses: incoming பெறுநர் → our அனுப்புநர், incoming அனுப்புநர் → our பெறுநர்'
+  );
+  assert(
+    reply.subject.endsWith('விவரம் அனுப்புதல் – சார்பு.') &&
+      reply.references[0] === 'முதன்மைக் கல்வி அலுவலரின் கடித ந.க.எண். 14320/அ6/2026 நாள் 18.11.2026' &&
+      reply.refNo === '130/2026',
+    'Reply subject (கோருதல் → அனுப்புதல்) and பார்வை cite the incoming letter like the model',
+    JSON.stringify([reply.subject, reply.references, reply.refNo])
+  );
+  assert(
+    tamilGenitive('மாவட்டக் கல்வி அலுவலர்') === 'மாவட்டக் கல்வி அலுவலரின்' && tamilGenitive('தேர்வுத்துறை அலுவலகம்') === 'தேர்வுத்துறை அலுவலகத்தின்' && replySubject('தகவல் கோருதல் - சார்பு') === 'தகவல் அனுப்புதல் – சார்பு.',
+    'Tamil genitive & reply-subject helpers'
+  );
+  const text = formatOfficialLetter(reply);
+  assert(JSON.stringify(parseOfficialLetter(text)) === JSON.stringify(reply), 'Editable letter text round-trips back to the same structure');
+
+  const docx = await buildOfficialLetterDocx(reply);
+  const zip = await JSZip.loadAsync(await docx.arrayBuffer());
+  const xml = (await zip.file('word/document.xml')?.async('string')) || '';
+  assert(
+    !Object.keys(zip.files).some((n) => /header|footer/.test(n)) &&
+      xml.includes('w:left="851"') &&
+      xml.includes('w:right="707"') &&
+      /<w:pBdr>[\s\S]*?<w:top [^>]*w:val="single"/.test(xml) &&
+      xml.includes('w:hanging="1276"') &&
+      xml.includes('w:firstLine="578"') &&
+      xml.includes('TAU-Marutham'),
+    'Reply DOCX uses the model layout: margins, boxed ந.க.எண் line, hanging பொருள், indented body, TAU-Marutham, no header/footer'
+  );
+
+  // OCR: two address columns on one visual row are kept apart
+  const W = (text: string, x0: number, x1: number, y = 100) => ({ text, bbox: { x0, x1, y0: y, y1: y + 30 } });
+  const laid = layoutTextFromLines([
+    { words: [W('அனுப்புநர்', 100, 260)], box: { x0: 100, x1: 260, y0: 100, y1: 130 } },
+    { words: [W('பெறுநர்', 1300, 1420)], box: { x0: 1300, x1: 1420, y0: 102, y1: 131 } },
+    { words: [W('திருமதி.', 100, 220, 145), W('செல்வி', 230, 340, 145), W('முதன்மைக்', 1300, 1460, 145), W('கல்வி', 1470, 1560, 145)], box: { x0: 100, x1: 1560, y0: 145, y1: 175 } }
+  ]);
+  assert(laid === 'அனுப்புநர் | பெறுநர்\nதிருமதி. செல்வி | முதன்மைக் கல்வி', 'On-device OCR layout keeps side-by-side columns as "left | right"', JSON.stringify(laid));
 })();
 
 // -------------------------------------------------------------

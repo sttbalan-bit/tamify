@@ -14,6 +14,10 @@ import {
 } from './androidBridge';
 import { callGeminiWithFallback } from './geminiRestClient';
 import { extractPdfLocally } from './pdfExtractor';
+import { runOfflineOcr, OfflineOcrImage, OfflineOcrProgress } from './offlineOcrEngine';
+
+/** Max scanned PDF pages rendered for image OCR (each page is one image request/recognition). */
+export const MAX_SCANNED_PDF_PAGES = 15;
 
 export interface OcrRequestPayload {
   imageBase64?: string;
@@ -22,6 +26,18 @@ export interface OcrRequestPayload {
   requestedEncoding: EncodingType;
   userHint?: string;
   renderedImages?: Array<{ pageNumber?: number; base64: string; mimeType: string }>;
+  /** Real page count of the source PDF (renderedImages may be capped). */
+  totalPageCount?: number;
+  /** Progress callback for on-device OCR. */
+  onProgress?: OfflineOcrProgress;
+}
+
+function truncationNotice(payload: OcrRequestPayload): string[] {
+  const rendered = payload.renderedImages?.length || 0;
+  const total = payload.totalPageCount || rendered;
+  return rendered > 0 && total > rendered
+    ? [`⚠ Only the first ${rendered} of ${total} pages were recognised. Split the PDF to process the remaining pages.`]
+    : [];
 }
 
 
@@ -320,7 +336,7 @@ Requested Mode: ${payload.requestedEncoding || 'AUTO_DETECT'}`;
       encodingConfidence: 0.96,
       metadata: {
         ...(firstMeta || { documentTitle: payload.userHint || 'தமிழ் ஆவணம்' }),
-        pageCount: payload.renderedImages.length
+        pageCount: payload.totalPageCount || payload.renderedImages.length
       },
       fullUnicodeText: textChunks.join('\n\n'),
       lines: mergedLines,
@@ -479,7 +495,8 @@ Requested Mode: ${payload.requestedEncoding || 'AUTO_DETECT'}`;
     logs: [
       `Mobile Gemini OCR completed with ${modelUsed}`,
       `Extracted ${enrichedLines.length} lines & ${(parsedData.tables || []).length} structured tables`,
-      `Identified ${govTermsCount} Tamil official terms and ${sandhiCount} sandhi junctions`
+      `Identified ${govTermsCount} Tamil official terms and ${sandhiCount} sandhi junctions`,
+      ...truncationNotice(payload)
     ]
   };
 }
@@ -502,16 +519,31 @@ export async function runTamifyOcrEnsemble(payload: OcrRequestPayload): Promise<
   );
 
   let scannedPdfPayload: OcrRequestPayload | null = null;
+  let brokenTextLayerFallback: OCRProcessResult | null = null;
   let scannedPdfMissingKeyHint: string | undefined;
 
   if (isPdfInput && payload.imageBase64) {
     try {
       const pdfExtraction = await extractPdfLocally(payload.imageBase64, {
         renderScannedPages: true,
-        maxScannedPages: 5
+        maxScannedPages: MAX_SCANNED_PDF_PAGES
       });
 
-      if (!pdfExtraction.isScannedImagePdf && pdfExtraction.extractedText.trim().length > 0) {
+      if (pdfExtraction.textLayerBroken && pdfExtraction.extractedText.trim()) {
+        // Keep the garbled text only as a last resort if every OCR route fails.
+        brokenTextLayerFallback = runDeterministicOfflineOcr(
+          pdfExtraction.extractedText,
+          payload.requestedEncoding,
+          payload.userHint,
+          pdfExtraction.tables,
+          pdfExtraction.pageCount,
+          [
+            `PDF text layer is garbled (${pdfExtraction.textLayerIssue}) — OCR was unavailable, so this text may contain wrong letters`
+          ]
+        );
+      }
+
+      if (!pdfExtraction.isScannedImagePdf && !pdfExtraction.textLayerBroken && pdfExtraction.extractedText.trim().length > 0) {
         const offlineResult = runDeterministicOfflineOcr(
           pdfExtraction.extractedText,
           payload.requestedEncoding,
@@ -529,7 +561,8 @@ export async function runTamifyOcrEnsemble(payload: OcrRequestPayload): Promise<
       if (pdfExtraction.renderedPageImages.length > 0) {
         scannedPdfPayload = {
           ...payload,
-          renderedImages: pdfExtraction.renderedPageImages
+          renderedImages: pdfExtraction.renderedPageImages,
+          totalPageCount: pdfExtraction.pageCount
         };
       }
       scannedPdfMissingKeyHint =
@@ -540,10 +573,44 @@ export async function runTamifyOcrEnsemble(payload: OcrRequestPayload): Promise<
     }
   }
 
+  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  // Server failures are not fatal: we fall through to Gemini-direct or on-device OCR,
+  // and only surface this error if every other route also fails.
+  let serverError: Error | null = null;
+
   // 2. If running in regular web browser (without Android) OR user configured a custom LAN server URL
-  if (customServer || (!runningInsideAndroid && typeof window !== 'undefined')) {
+  if (!isOffline && (customServer || (!runningInsideAndroid && typeof window !== 'undefined'))) {
     const endpoint = `${customServer}/api/ocr-ensemble`;
     try {
+      // Garbled text layer: send the rendered page images, not the PDF, so the model reads
+      // the letters visually instead of copying the broken embedded text.
+      if (brokenTextLayerFallback && scannedPdfPayload?.renderedImages?.length) {
+        const texts: string[] = [];
+        for (const img of scannedPdfPayload.renderedImages) {
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              imageBase64: img.base64,
+              mimeType: img.mimeType,
+              requestedEncoding: 'UNICODE',
+              userHint: `${payload.userHint || 'document'} (page ${img.pageNumber ?? texts.length + 1})`
+            })
+          });
+          if (!res.ok) {
+            const errorData = await res.json().catch(() => ({}));
+            throw new Error(errorData.error || `Server error (${res.status})`);
+          }
+          const pageResult: OCRProcessResult = await res.json();
+          texts.push(pageResult.fullUnicodeText || pageResult.lines.map((l) => l.tamilText).join('\n'));
+        }
+        const merged = runDeterministicOfflineOcr(texts.join('\n\n'), 'UNICODE', payload.userHint, [], texts.length, [
+          'PDF text layer was garbled by its font — pages were re-read visually with Gemini OCR'
+        ]);
+        merged.processingMethod = 'OCR_ENSEMBLE';
+        return merged;
+      }
+
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -560,16 +627,10 @@ export async function runTamifyOcrEnsemble(payload: OcrRequestPayload): Promise<
         return await res.json();
       }
 
-      if (!runningInsideAndroid && !getStoredGeminiKey()) {
-        const errorData = await res.json().catch(() => ({}));
-        if (!payload.rawText && !scannedPdfPayload) {
-          throw new Error(errorData.error || `Server error (${res.status})`);
-        }
-      }
+      const errorData = await res.json().catch(() => ({}));
+      serverError = new Error(errorData.error || `Server error (${res.status})`);
     } catch (err: any) {
-      if (!runningInsideAndroid && !payload.rawText && !getStoredGeminiKey() && !scannedPdfPayload) {
-        throw err;
-      }
+      serverError = err;
     }
   }
 
@@ -582,6 +643,74 @@ export async function runTamifyOcrEnsemble(payload: OcrRequestPayload): Promise<
     );
   }
 
-  // 4. Scanned Image PDF or Camera / Gallery Image -> Direct Gemini Vision REST API
-  return await runDirectGeminiVisionOcr(scannedPdfPayload || payload, scannedPdfMissingKeyHint);
+  // 4. Scanned Image PDF or Camera / Gallery Image -> Direct Gemini Vision REST API,
+  //    falling back to on-device Tesseract OCR when offline, keyless, or Gemini fails.
+  const target = scannedPdfPayload || payload;
+  let geminiError: any = null;
+  if (getStoredGeminiKey() && !isOffline) {
+    try {
+      return await runDirectGeminiVisionOcr(target, scannedPdfMissingKeyHint);
+    } catch (err) {
+      geminiError = err;
+      if (/API key not valid|API_KEY_INVALID|invalid api key/i.test(String((err as any)?.message))) throw err;
+    }
+  }
+
+  const offlineImages = collectOfflineOcrImages(target);
+  if (offlineImages.length === 0) {
+    if (brokenTextLayerFallback) return brokenTextLayerFallback;
+    throw geminiError || serverError || new Error(
+      scannedPdfMissingKeyHint ||
+        'MISSING_GEMINI_KEY: இந்தக் கோப்பை சாதனத்திலேயே படிக்க முடியவில்லை. Settings-ல் Gemini API Key-ஐ சேர்க்கவும்.'
+    );
+  }
+
+  try {
+    const failure = geminiError || serverError;
+    return await runOnDeviceOcr(target, offlineImages, failure ? String(failure.message || failure) : isOffline ? 'offline' : 'no-key');
+  } catch (offlineErr: any) {
+    if (brokenTextLayerFallback) return brokenTextLayerFallback;
+    throw geminiError || serverError || new Error(
+      `ஆஃப்லைன் OCR தோல்வி (On-device OCR failed): ${offlineErr?.message || offlineErr}. ` +
+        'முதல் முறை இணைய இணைப்புடன் "Offline OCR தயார் செய்" பொத்தானை அழுத்தவும்.'
+    );
+  }
+}
+
+function collectOfflineOcrImages(payload: OcrRequestPayload): OfflineOcrImage[] {
+  if (payload.renderedImages?.length) {
+    return payload.renderedImages.map((img, i) => ({ base64: img.base64, mimeType: img.mimeType, pageNumber: img.pageNumber ?? i + 1 }));
+  }
+  if (payload.imageBase64) {
+    const mime = (payload.imageBase64.match(/^data:([^;]+)/)?.[1] || payload.mimeType || '').toLowerCase();
+    if (mime.startsWith('image/')) return [{ base64: payload.imageBase64, mimeType: mime }];
+  }
+  return [];
+}
+
+async function runOnDeviceOcr(payload: OcrRequestPayload, images: OfflineOcrImage[], reason: string): Promise<OCRProcessResult> {
+  const startTime = Date.now();
+  const ocr = await runOfflineOcr(images, payload.onProgress);
+  const reasonLog =
+    reason === 'offline'
+      ? 'No internet connection — used on-device OCR'
+      : reason === 'no-key'
+        ? 'No Gemini key — used on-device OCR (add a key in Settings for higher accuracy)'
+        : `Cloud OCR unavailable (${reason.slice(0, 120)}) — used on-device OCR`;
+  const base = runDeterministicOfflineOcr(
+    ocr.text,
+    'UNICODE',
+    payload.userHint,
+    undefined,
+    payload.totalPageCount || images.length,
+    [reasonLog, `Tesseract (tam+eng) mean confidence ${Math.round(ocr.meanConfidence * 100)}%`, ...truncationNotice(payload)]
+  );
+  return {
+    ...base,
+    detectedEncoding: 'SCANNED_IMAGE_OCR',
+    encodingConfidence: ocr.meanConfidence,
+    processingMethod: 'OFFLINE_OCR',
+    overallConfidence: ocr.meanConfidence,
+    processingTimeMs: Date.now() - startTime
+  };
 }

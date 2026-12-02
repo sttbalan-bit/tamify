@@ -86,19 +86,19 @@ export const LegacyConverterToolbox: React.FC = () => {
   ];
 
   return (
-    <div className="bg-[#12141A] border border-white/10 p-6 sm:p-8 text-[#D1D5DB] space-y-6 max-w-5xl mx-auto shadow-2xl">
+    <div className="bg-ink-900 border border-overlay/10 rounded-2xl p-6 sm:p-8 text-fg space-y-6 max-w-5xl mx-auto shadow-2xl">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-6 border-b border-white/10 gap-4">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-6 border-b border-overlay/10 gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="text-[10px] font-mono font-bold text-[#FFB800] uppercase tracking-[0.2em]">
+            <span className="text-[10px] font-bold text-accent uppercase tracking-wide">
               DETERMINISTIC CONVERTER
             </span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-black text-white uppercase tracking-tight">
+          <h2 className="text-xl sm:text-2xl font-extrabold text-strong uppercase tracking-tight">
             தமிழ் பாரம்பரிய எழுத்துரு மாற்றி (FONT CONVERTER TOOLBOX)
           </h2>
-          <p className="text-xs text-gray-400 mt-1 font-mono">
+          <p className="text-xs text-muted mt-1 font-mono">
             ZERO-LATENCY DETERMINISTIC CONVERSION FOR BAMINI, TSCII, TAM, TAB, SHREELIPI TO UTF-8
           </p>
         </div>
@@ -106,7 +106,7 @@ export const LegacyConverterToolbox: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             onClick={handleAutoDetect}
-            className="bg-[#FFB800] hover:bg-[#ffc933] text-black font-black px-4 py-2 text-xs uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-lg"
+            className="bg-brand hover:bg-brand-hover text-black font-extrabold px-4 py-2 text-xs uppercase tracking-wide flex items-center gap-2 transition-all cursor-pointer shadow-lg"
           >
             <Sparkles className="w-4 h-4" />
             <span>எழுத்துருவைக் கண்டறி (AUTO-DETECT)</span>
@@ -115,14 +115,14 @@ export const LegacyConverterToolbox: React.FC = () => {
       </div>
 
       {autoDetectMsg && (
-        <div className="p-3 bg-[#0A0B0E] border border-[#00FF66] text-xs text-[#00FF66] font-mono font-bold uppercase">
+        <div className="p-3 bg-ink-950 border border-ok text-xs text-success font-bold uppercase">
           {autoDetectMsg}
         </div>
       )}
 
       {/* Preset Samples */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="text-gray-400 font-bold uppercase text-[11px] font-mono">சோதனை மாதிரிகள் (SAMPLES):</span>
+        <span className="text-muted font-bold uppercase text-[11px]">சோதனை மாதிரிகள் (SAMPLES):</span>
         {samples.map((s, idx) => (
           <button
             key={idx}
@@ -130,7 +130,7 @@ export const LegacyConverterToolbox: React.FC = () => {
               setSourceEncoding(s.encoding);
               setInputText(s.text);
             }}
-            className="bg-[#0A0B0E] hover:bg-white/10 text-gray-300 border border-white/10 px-3 py-1 text-xs font-mono font-bold uppercase transition-all cursor-pointer"
+            className="bg-ink-950 hover:bg-overlay/10 text-fg border border-overlay/10 px-3 py-1 text-xs font-bold uppercase transition-all cursor-pointer"
           >
             {s.name}
           </button>
@@ -140,14 +140,14 @@ export const LegacyConverterToolbox: React.FC = () => {
       {/* Converter Dual Pane */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Input Source */}
-        <div className="bg-[#0A0B0E] p-5 border border-white/10 flex flex-col h-96">
-          <div className="flex items-center justify-between pb-3 mb-2 border-b border-white/10">
+        <div className="bg-ink-950 p-5 border border-overlay/10 flex flex-col h-96">
+          <div className="flex items-center justify-between pb-3 mb-2 border-b border-overlay/10">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-gray-300 uppercase tracking-wider">மூல உரை (SOURCE):</span>
+              <span className="text-xs font-bold text-fg uppercase tracking-wide">மூல உரை (SOURCE):</span>
               <select
                 value={sourceEncoding}
                 onChange={(e) => setSourceEncoding(e.target.value as EncodingType)}
-                className="bg-black border border-white/20 text-xs text-[#FFB800] font-black uppercase px-2 py-1 outline-none"
+                className="bg-ink-950 border border-overlay/20 text-xs text-accent font-extrabold uppercase px-2 py-1 outline-none"
               >
                 <option value="BAMINI">BAMINI (பாமினி)</option>
                 <option value="TSCII">TSCII (0x80 BYTE CODE)</option>
@@ -156,7 +156,7 @@ export const LegacyConverterToolbox: React.FC = () => {
                 <option value="SHREELIPI">SHREELIPI / SHREE-TAM</option>
               </select>
             </div>
-            <span className="text-[11px] font-mono text-gray-500 font-bold">{inputText.length} CHARS</span>
+            <span className="text-[11px] font-mono text-subtle font-bold">{inputText.length} CHARS</span>
           </div>
 
           <textarea
@@ -164,29 +164,29 @@ export const LegacyConverterToolbox: React.FC = () => {
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             placeholder="Type or paste legacy text here..."
-            className="flex-1 w-full bg-transparent text-xs font-mono text-[#FFB800] outline-none resize-none leading-relaxed"
+            className="flex-1 w-full bg-transparent text-xs font-mono text-accent outline-none resize-none leading-relaxed"
           />
         </div>
 
         {/* Output Unicode */}
-        <div className="bg-[#0A0B0E] p-5 border border-white/10 flex flex-col h-96">
-          <div className="flex items-center justify-between pb-3 mb-2 border-b border-white/10">
-            <span className="text-xs font-bold text-[#00FF66] uppercase tracking-wider">
+        <div className="bg-ink-950 p-5 border border-overlay/10 flex flex-col h-96">
+          <div className="flex items-center justify-between pb-3 mb-2 border-b border-overlay/10">
+            <span className="text-xs font-bold text-success uppercase tracking-wide">
               தூய ஒருங்குறி உரை (UNICODE UTF-8):
             </span>
 
             <button
               onClick={handleCopy}
-              className="bg-white/10 hover:bg-white/20 text-white border border-white/20 px-3 py-1 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer"
+              className="bg-overlay/10 hover:bg-overlay/20 text-strong border border-overlay/20 px-3 py-1 text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 transition-all cursor-pointer"
             >
               {copied ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-[#00FF66]" />
-                  <span className="text-[#00FF66]">COPIED!</span>
+                  <Check className="w-3.5 h-3.5 text-success" />
+                  <span className="text-success">COPIED!</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5 text-[#FFB800]" />
+                  <Copy className="w-3.5 h-3.5 text-accent" />
                   <span>நகல் (COPY)</span>
                 </>
               )}
@@ -197,7 +197,7 @@ export const LegacyConverterToolbox: React.FC = () => {
             readOnly
             rows={10}
             value={outputText}
-            className="flex-1 w-full bg-transparent text-sm font-semibold text-white outline-none resize-none leading-relaxed select-text"
+            className="flex-1 w-full bg-transparent text-sm font-semibold text-strong outline-none resize-none leading-relaxed select-text"
           />
         </div>
       </div>

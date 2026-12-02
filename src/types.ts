@@ -78,7 +78,7 @@ export interface DocumentMetadata {
 export interface OCRProcessResult {
   detectedEncoding: EncodingType;
   encodingConfidence: number;
-  processingMethod: 'DETERMINISTIC_ONLY' | 'OCR_ENSEMBLE' | 'HYBRID_FUSED';
+  processingMethod: 'DETERMINISTIC_ONLY' | 'OCR_ENSEMBLE' | 'HYBRID_FUSED' | 'OFFLINE_OCR';
   metadata: DocumentMetadata;
   fullUnicodeText: string;
   lines: LineToken[];
@@ -102,6 +102,8 @@ export interface DocxExportConfig {
   fontSize: number;
   fontFamily: 'TAU-Marutham' | 'Marutham' | 'Noto Sans Tamil' | 'Nirmala UI' | 'Latha' | 'Vijaya' | 'Tamil Sangam MN' | 'Arial Unicode MS';
   includeHeaderLetterhead: boolean;
+  /** Insert the document title as a heading at the top (off by default: output = source text only). */
+  includeTitleHeading?: boolean;
   letterheadText?: string;
   subLetterheadText?: string;
   includeDocumentMetadata: boolean;

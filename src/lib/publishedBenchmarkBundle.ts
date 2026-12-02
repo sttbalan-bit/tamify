@@ -181,6 +181,7 @@ export async function generateSampleResultDocxBlob(sample: DocumentSample): Prom
     fontSize: 12,
     fontFamily: 'TAU-Marutham',
     includeHeaderLetterhead: true,
+    includeTitleHeading: true,
     letterheadText: 'தமிழ்நாடு அரசு / GOVERNMENT OF TAMIL NADU',
     subLetterheadText: 'தலைமைச் செயலகம், சென்னை-600009',
     includeDocumentMetadata: true,

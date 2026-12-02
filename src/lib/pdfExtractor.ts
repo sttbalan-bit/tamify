@@ -1,3 +1,4 @@
+import { assessTamilTextIntegrity } from './tamilTextIntegrity';
 import type { EncodingType, TableBlock } from '../types';
 import { convertLegacyToUnicode, repairMixedLegacyArtifacts } from './legacyConverters';
 
@@ -12,6 +13,9 @@ export interface PdfExtractionResult {
   extractedText: string;
   tables: TableBlock[];
   isScannedImagePdf: boolean;
+  /** The PDF has a text layer, but its Tamil is garbled by a broken font mapping (needs OCR). */
+  textLayerBroken?: boolean;
+  textLayerIssue?: string;
   renderedPageImages: PdfRenderedPageImage[];
   pageTexts: string[];
 }
@@ -38,7 +42,7 @@ interface ClusteredRow {
 
 let pdfjsModulePromise: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | null = null;
 
-async function getPdfJs() {
+export async function getPdfJs() {
   if (!pdfjsModulePromise) {
     pdfjsModulePromise = import('pdfjs-dist/legacy/build/pdf.mjs').then((mod) => {
       if (typeof window !== 'undefined' && mod.GlobalWorkerOptions) {
@@ -1490,9 +1494,11 @@ export async function extractPdfFromBytes(
     combinedText = combinedText.trim();
     const meaningfulChars = combinedText.replace(/[\s\n\r|_-]+/g, '').length;
     const isScannedImagePdf = meaningfulChars < Math.max(20, Math.min(pageCount, 3) * 12);
+    const integrity = isScannedImagePdf ? null : assessTamilTextIntegrity(combinedText);
+    const textLayerBroken = Boolean(integrity?.broken);
 
     let renderedPageImages: PdfRenderedPageImage[] = [];
-    if (isScannedImagePdf && options.renderScannedPages !== false) {
+    if ((isScannedImagePdf || textLayerBroken) && options.renderScannedPages !== false) {
       renderedPageImages = await renderPdfPagesToImages(pdfDoc, options.maxScannedPages ?? 8);
     }
 
@@ -1501,6 +1507,8 @@ export async function extractPdfFromBytes(
       extractedText: combinedText,
       tables: allTables,
       isScannedImagePdf,
+      textLayerBroken,
+      textLayerIssue: integrity?.reason,
       renderedPageImages,
       pageTexts,
     };

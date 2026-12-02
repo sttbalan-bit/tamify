@@ -47,6 +47,7 @@ interface DiscoveredModelCacheEntry {
   fetchedAt: number;
 }
 
+const MAX_DISCOVERED_MODELS_TO_TRY = 3;
 const DISCOVERY_CACHE_TTL_MS = 10 * 60 * 1000;
 const discoveredModelsCache = new Map<string, DiscoveredModelCacheEntry>();
 
@@ -261,8 +262,8 @@ export async function discoverLiveGeminiModels(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(
-      `${GEMINI_V1BETA_BASE}/models?key=${encodeURIComponent(apiKey)}`,
-      { method: 'GET', signal: controller.signal }
+      `${GEMINI_V1BETA_BASE}/models`,
+      { method: 'GET', headers: { 'x-goog-api-key': apiKey }, signal: controller.signal }
     );
     if (!response.ok) {
       return [];
@@ -335,10 +336,10 @@ async function performSingleGenerateContent(
 
   try {
     const response = await fetch(
-      `${GEMINI_V1BETA_BASE}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `${GEMINI_V1BETA_BASE}/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         signal: controller.signal,
         body: JSON.stringify(body)
       }
@@ -525,7 +526,8 @@ export async function callGeminiWithFallback<T = any>(
     if (!didDiscoverLiveModels && isModelUnavailableError(attempt.status, attempt.message)) {
       didDiscoverLiveModels = true;
       const liveModels = await discoverLiveGeminiModels(apiKey, Math.min(options.timeoutMs ?? 15000, 15000));
-      for (const discovered of liveModels) {
+      // Only try a few top-ranked discoveries: every attempt is a billable call.
+      for (const discovered of liveModels.slice(0, MAX_DISCOVERED_MODELS_TO_TRY).reverse()) {
         if (!triedModels.has(discovered) && !queue.includes(discovered)) {
           queue.unshift(discovered);
         }
