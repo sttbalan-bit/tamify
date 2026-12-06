@@ -3,7 +3,12 @@
 _Last updated: 2026-12-06 (exact-layout + model template session)_
 
 ## Current state
-- Branch `main`; last commit `68a6432`. **All work since is uncommitted** in the working tree.
+- All work committed as `c791697` on branch **`update-exact-layout-readme`**, pushed to
+  `origin` (github.com/sttbalan-bit/tamify). **PR not opened yet** (no `gh` CLI here):
+  open it at https://github.com/sttbalan-bit/tamify/pull/new/update-exact-layout-readme.
+  `main` is still `68a6432` until that PR is merged.
+- Root `README.md` (repo `D:/tamify+`) is the full feature README; `tamify+/README.md` is a short dev quick start.
+- Handwritten scan letters have **not** been tested (needs a Gemini key + samples).
 - `npm test` **128/128**, `npm run lint` clean, `npm run build` passes, debug APK builds.
 - `Android/tamify-debug.apk` rebuilt 2026-12-06 17:20 (exact-layout Word/Excel, Tamil shuffle fixes, model-letter template, Tamil keyboards, phrase bank, reply mic, Downloads shortcut).
 - UI redesigned to the design system in design.md (light default + dark toggle); all live screens on tokens.
