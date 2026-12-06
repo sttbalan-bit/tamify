@@ -5,6 +5,10 @@ _Last updated: 2026-12-06 (exact-layout + model template session)_
 ## Current state
 - All work merged to **`main`** (fast-forward, `c791697` + `a05ec75`) and pushed to
   `origin` (github.com/sttbalan-bit/tamify) on 2026-12-06. No `gh` CLI on this PC.
+- GitHub now has only `main`. Old unmerged branches `android-version` (11 commits) and
+  `experiment/second-ocr-source` (8) were deleted 2026-12-06 after backing up to
+  `D:/tamify+/branch-backups/old-branches-2026-12-06.bundle` (git-excluded, local only).
+  Restore: `git fetch <bundle> 'refs/remotes/origin/*:refs/heads/restored/*'`.
 - Root `README.md` (repo `D:/tamify+`) is the full feature README; `tamify+/README.md` is a short dev quick start.
 - Handwritten scan letters have **not** been tested (needs a Gemini key + samples).
 - `npm test` **128/128**, `npm run lint` clean, `npm run build` passes, debug APK builds.
