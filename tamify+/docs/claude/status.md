@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-06 (exact-layout + model template session)_
+_Last updated: 2026-12-06 (session end: exact layout, model templates, README, GitHub push)_
 
 ## Current state
 - All work merged to **`main`** (fast-forward, `c791697` + `a05ec75`) and pushed to
@@ -32,15 +32,15 @@ _Last updated: 2026-12-06 (exact-layout + model template session)_
 1. **Start here next session:** ask the user to try the new APK / web on their own PDFs: PDF→Word/Excel exact layout, and DEO/CEO model letters (PDF) as reply templates. Then on-device check of voice typing, voice-over, Searchable tab.
    - Model template works for **digital-PDF** models; `.docx`/`.txt` models still use the text fill (fillModelLetter) — next: edit the .docx XML in place to keep its formatting.
    - Exact layout is skipped when the coordinate extractor found an unruled data table (≥3 cols) the ruled-grid layout cannot see (falls back to the old exporter).
-2. Ask user whether to commit (all work since 68a6432 is uncommitted).
+2. Handwritten scan letters: test once the user supplies samples + a Gemini key (key in `.env.local`, never committed).
 3. Manual smoke test of the Searchable tab in a browser with a real scan + Gemini key.
 4. Phase 3 follow-ups: non-Tamil-font fallback for dropped chars, batch multiple PDFs.
-5. Unused components (never rendered): SideBySideEditor, PronunciationContextPanel, ConfidenceHeatmap, DocumentUploader, KeezhadiTypewriterView, LegacyConverterToolbox, MultilingualIndicStudio, OpenTamilAnalyzer, PipelineVisualizer, PublishedTestDocsViewer, AndroidLiteView; ReplyLetterModal is wired but never opened. Ask user: delete or resurface?
+5. Unused components (never rendered): SideBySideEditor, PronunciationContextPanel, ConfidenceHeatmap, DocumentUploader, KeezhadiTypewriterView, LegacyConverterToolbox, MultilingualIndicStudio, OpenTamilAnalyzer, PipelineVisualizer, PublishedTestDocsViewer, AndroidLiteView; ReplyLetterModal is wired but never opened. Ask user: delete or resurface? The README deliberately does NOT advertise them; if resurfaced, add them back to the README.
 6. Phase 5 (referenced in UI): unlock password-protected PDFs. Phase 4 undefined.
 7. OCR Cycle 23: real 1968 Gazette fixture → dual-source disagreement ranking.
 
 ## Known issues
-- README is AI Studio boilerplate; `package.json` name is `react-example`.
+- `package.json` name is still `react-example`.
 - Searchable chunk ~1.3 MB (fontkit), lazy-loaded.
 - Visual check tooling lives in the session scratchpad (puppeteer-core + Edge); recreate if needed.
 

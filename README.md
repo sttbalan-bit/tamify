@@ -25,8 +25,8 @@ format of your own department's model letter.
 - Scanned PDFs and photos are read with OCR (see [OCR](#4-ocr)) and rebuilt as a clean Word document.
 - Fixes common Tamil glyph-order problems in legacy PDFs, such as லை, ரை, கை or பொ appearing shuffled.
 - Choice of Word font, including the TAU family (TAU-Marutham and others) and Noto Sans Tamil.
-- **Side-by-side editor:** correct any line before export, with the original page next to it.
-- **Confidence heatmap:** shows which words OCR was unsure of, so you check only those.
+- **Line editor:** correct any line before export, and hear any line read aloud.
+- Input by file upload, phone camera, or pasted legacy-font text.
 
 ### 2. PDF → Excel
 - Rebuilds tables with merged cells, column widths and row structure.
@@ -49,12 +49,12 @@ format of your own department's model letter.
 
 ### 4. OCR
 - Gemini-based OCR for scanned letters, Government Orders and tables. You need your own Gemini API key, entered in ⚙ Settings.
-- Optional Tesseract (Tamil) second engine for comparison.
-- Sandhi and morphology checks for common OCR spelling slips.
+- Sandhi checks for common OCR spelling slips.
+- Fully offline Tesseract OCR is available in the [desktop suite](#offline-desktop-suite-python).
 
 ### 5. Legacy font converter
 - BAMINI, TSCII, TAB/TAM and Vaanavil to Unicode, with automatic encoding detection.
-- Paste text or upload a file, and copy or export the Unicode result.
+- Paste legacy text in the PDF → Word tab (or open a legacy-font PDF), then export it as Unicode Word or Excel.
 
 ### 6. Batch (தொகுதி)
 - Queue many PDFs or images at once, then download all the results as one ZIP.
@@ -70,9 +70,6 @@ format of your own department's model letter.
 
 ### 10. Extras
 - **Read aloud:** Tamil text-to-speech for any line, using native speech on Android and the browser's speech elsewhere.
-- **Pronunciation panel:** ISO 15919 transliteration and a word list.
-- **Tamil analyser:** fixes archaic spellings and sound-alike errors.
-- **Multilingual Indic studio:** works with other Indian scripts alongside Tamil.
 - **Downloads shortcut** 📂 in the header:
   - On Android it opens `Downloads/Tamify` in the Files app.
   - In a browser it lists the files saved this session, which you can open or save again.
