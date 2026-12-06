@@ -4,8 +4,19 @@
  * and administrative metadata into a multi-sheet UTF-8 Excel (.xlsx) workbook
  * with auto-fitted column widths and clean numeric/date cell handling.
  */
-import * as XLSX from 'xlsx';
+// xlsx-js-style: drop-in SheetJS 0.18 fork that also writes cell styles.
+import * as XLSXNs from 'xlsx-js-style';
+// UMD bundle: Node ESM exposes it as `default`, Vite as the namespace.
+const XLSX = ((XLSXNs as any).default ?? XLSXNs) as typeof XLSXNs;
+type WorkSheet = import('xlsx-js-style').WorkSheet;
+type WorkBook = import('xlsx-js-style').WorkBook;
+type Range = import('xlsx-js-style').Range;
+type RowInfo = import('xlsx-js-style').RowInfo;
+type ColInfo = import('xlsx-js-style').ColInfo;
 import { OCRProcessResult, TableBlock } from '../types';
+import { buildDocumentBlocks, columnWeights } from './documentBlocks';
+import { usableLayout } from './layoutModel';
+import { buildLayoutWorkbook } from './layoutXlsx';
 
 export function sanitizeSheetName(raw: string, existingNames: Set<string>): string {
   let base = (raw || 'Sheet')
@@ -104,9 +115,9 @@ export function extractSpreadsheetTables(result: OCRProcessResult): TableBlock[]
   return detectedTables;
 }
 
-function computeAutoColumnWidths(aoa: (string | number)[][]): XLSX.ColInfo[] {
+function computeAutoColumnWidths(aoa: (string | number)[][]): ColInfo[] {
   const maxCols = aoa.reduce((m, row) => Math.max(m, row.length), 0);
-  const widths: XLSX.ColInfo[] = [];
+  const widths: ColInfo[] = [];
 
   for (let col = 0; col < maxCols; col++) {
     let maxLen = 10;
@@ -249,47 +260,172 @@ function consolidateTablesForSingleSheet(tables: TableBlock[]): {
   return { sheetNameHint: captionHint, aoa };
 }
 
-export function buildTamilXlsxWorkbook(result: OCRProcessResult): XLSX.WorkBook {
+const XL_FONT = 'TAU-Marutham';
+const BORDER = { style: 'thin', color: { rgb: 'CBD5E0' } };
+const BOX = { top: BORDER, bottom: BORDER, left: BORDER, right: BORDER };
+const HEADER_STYLE = {
+  font: { name: XL_FONT, sz: 12, bold: true, color: { rgb: '0F172A' } },
+  fill: { patternType: 'solid', fgColor: { rgb: 'F1F5F9' } },
+  alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+  border: BOX,
+};
+const CELL_STYLE = {
+  font: { name: XL_FONT, sz: 12, color: { rgb: '1E293B' } },
+  alignment: { vertical: 'center', wrapText: true },
+  border: BOX,
+};
+
+function headerSignature(headers: string[]): string {
+  return headers.map((h) => normalizeSpreadsheetHeaderKey(h || '')).join('|');
+}
+
+/**
+ * Consolidate into one data table only when the PDF has several pages and every
+ * page table that carries a real header carries the SAME header (a table that
+ * continues across pages). Otherwise the sheet mirrors the document layout.
+ */
+export function shouldConsolidateTables(result: OCRProcessResult, tables: TableBlock[]): boolean {
+  if ((result.metadata?.pageCount ?? 1) < 2 || tables.length === 0) return false;
+  const sigs = new Set(
+    tables
+      .filter(
+        (t) =>
+          t.headers.some((h) => h.trim()) &&
+          !isGenericSpreadsheetHeaders(t.headers) &&
+          !looksLikeDataRowCells(t.headers)
+      )
+      .map((t) => headerSignature(t.headers.filter((h) => h.trim())))
+  );
+  return sigs.size <= 1;
+}
+
+function styleConsolidatedSheet(ws: WorkSheet, aoa: (string | number)[][]) {
+  aoa.forEach((row, r) =>
+    row.forEach((_, c) => {
+      const ref = XLSX.utils.encode_cell({ r, c });
+      if (ws[ref]) ws[ref].s = r === 0 ? HEADER_STYLE : CELL_STYLE;
+    })
+  );
+}
+
+/**
+ * Layout sheet: the document as the preview / Word export shows it — title and
+ * headings centred, labels bold, signature right, paragraphs wrapped across the
+ * full width, tables with bold shaded bordered headers and content-sized columns.
+ */
+export function buildLayoutSheet(result: OCRProcessResult): WorkSheet {
+  const blocks = buildDocumentBlocks(result);
+  const tables = blocks.flatMap((b) => (b.kind === 'table' ? [b.table] : []));
+  const colCount = Math.max(1, ...tables.map((t) => Math.max(t.headers.length, ...t.rows.map((r) => r.length))));
+
+  // Column widths (characters): content-weighted from the widest table, ~95 total like an A4 page.
+  const PAGE_WCH = 95;
+  const widest = tables.reduce<TableBlock | null>(
+    (best, t) => (!best || Math.max(t.headers.length, ...t.rows.map((r) => r.length)) > Math.max(best.headers.length, ...best.rows.map((r) => r.length)) ? t : best),
+    null
+  );
+  const weights = widest ? columnWeights(widest, colCount) : [1];
+  const cols = weights.map((w) => ({ wch: Math.max(6, Math.round(w * PAGE_WCH)) }));
+  const totalWch = cols.reduce((a, c) => a + c.wch, 0);
+
+  const aoa: (string | number)[][] = [];
+  const styles: Record<string, any> = {};
+  const merges: Range[] = [];
+  const rowsMeta: RowInfo[] = [];
+  const put = (r: number, c: number, s: any) => (styles[XLSX.utils.encode_cell({ r, c })] = s);
+  const textRowHeight = (text: string, sz: number) => {
+    const perLine = Math.max(1, Math.floor(totalWch * (12 / sz) / 1.15));
+    return Math.max(1, Math.ceil(text.length / perLine)) * (sz + 8);
+  };
+
+  for (const b of blocks) {
+    if (b.kind === 'line') {
+      const raw = b.line.tamilText.trim();
+      if (!raw) continue;
+      const hasStrong = raw.includes('**');
+      const text = raw.replace(/\*\*/g, '');
+      const r = aoa.length;
+      aoa.push([text, ...Array(colCount - 1).fill('')]);
+      if (colCount > 1) merges.push({ s: { r, c: 0 }, e: { r, c: colCount - 1 } });
+      const sz = b.role === 'title' ? 14 : b.role === 'header' ? 13 : 12;
+      put(r, 0, {
+        font: {
+          name: XL_FONT,
+          sz,
+          bold: b.role !== 'body' || hasStrong || b.underline,
+          underline: b.underline || undefined,
+          color: { rgb: b.role === 'body' ? '1E293B' : '0F172A' },
+        },
+        alignment: {
+          horizontal: b.role === 'title' || b.role === 'header' ? 'center' : b.role === 'signature' ? 'right' : 'left',
+          vertical: 'top',
+          wrapText: true,
+        },
+      });
+      rowsMeta[r] = { hpt: textRowHeight(text, sz) };
+      continue;
+    }
+
+    const t = b.table;
+    if (t.caption && !/^Page\s+\d+\s+Table\s+\d+$/i.test(t.caption.trim())) {
+      const r = aoa.length;
+      aoa.push([t.caption, ...Array(colCount - 1).fill('')]);
+      if (colCount > 1) merges.push({ s: { r, c: 0 }, e: { r, c: colCount - 1 } });
+      put(r, 0, { font: { name: XL_FONT, sz: 12, bold: true }, alignment: { wrapText: true } });
+    }
+    const width = Math.max(t.headers.length, ...t.rows.map((x) => x.length));
+    if (t.headers.length) {
+      const r = aoa.length;
+      aoa.push(Array.from({ length: colCount }, (_, c) => (c < width ? t.headers[c] ?? '' : '')));
+      for (let c = 0; c < width; c++) put(r, c, HEADER_STYLE);
+    }
+    for (const row of t.rows) {
+      const r = aoa.length;
+      aoa.push(Array.from({ length: colCount }, (_, c) => (c < width ? parseSpreadsheetCellValue(row[c] ?? '') : '')));
+      for (let c = 0; c < width; c++) put(r, c, CELL_STYLE);
+      const tallest = Math.max(...row.map((cell, c) => Math.ceil(String(cell ?? '').length * 1.15 / Math.max(4, cols[c]?.wch ?? 10))));
+      rowsMeta[r] = { hpt: Math.max(1, tallest) * 20 };
+    }
+    aoa.push(Array(colCount).fill('')); // spacing after a table, as in Word
+  }
+  while (aoa.length && aoa[aoa.length - 1].every((v) => v === '')) aoa.pop();
+  if (!aoa.length) aoa.push(['']);
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  for (const [ref, s] of Object.entries(styles)) {
+    ws[ref] ??= { t: 's', v: '' };
+    ws[ref].s = s;
+  }
+  ws['!cols'] = cols;
+  ws['!merges'] = merges;
+  ws['!rows'] = rowsMeta;
+  return ws;
+}
+
+export function buildTamilXlsxWorkbook(result: OCRProcessResult): WorkBook {
+  // Digital PDF, text unedited: the PDF's own tables and positions.
+  const layout = usableLayout(result);
+  if (layout) {
+    const name = sanitizeSheetName(result.metadata?.documentTitle || 'Document', new Set());
+    return buildLayoutWorkbook(layout, name);
+  }
   const wb = XLSX.utils.book_new();
   const usedNames = new Set<string>();
   const tables = extractSpreadsheetTables(result);
 
-  if (tables.length > 0) {
+  if (shouldConsolidateTables(result, tables)) {
     const { sheetNameHint, aoa } = consolidateTablesForSingleSheet(tables);
     if (aoa.length > 0) {
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws['!cols'] = computeAutoColumnWidths(aoa);
-      const sheetName = sanitizeSheetName(sheetNameHint, usedNames);
-      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+      styleConsolidatedSheet(ws, aoa);
+      XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName(sheetNameHint, usedNames));
       return wb;
     }
   }
 
-  // Fallback for non-table documents: single consolidated worksheet with single header and zero blank rows
-  const docAoa: (string | number)[][] = [
-    ['Line #', 'Section Type', 'Tamil Unicode Text / தமிழ் உரை', 'Word Count']
-  ];
-
-  result.lines.forEach((line, idx) => {
-    const text = line.tamilText.trim();
-    if (text) {
-      docAoa.push([
-        idx + 1,
-        line.type || 'PARAGRAPH',
-        text,
-        text.split(/\s+/).filter(Boolean).length
-      ]);
-    }
-  });
-
-  const summarySheet = XLSX.utils.aoa_to_sheet(docAoa);
-  summarySheet['!cols'] = computeAutoColumnWidths(docAoa);
-  const summaryName = sanitizeSheetName(
-    result.metadata?.documentTitle || 'Consolidated_Data',
-    usedNames
-  );
-  XLSX.utils.book_append_sheet(wb, summarySheet, summaryName);
-
+  const sheetName = sanitizeSheetName(result.metadata?.documentTitle || 'Document', usedNames);
+  XLSX.utils.book_append_sheet(wb, buildLayoutSheet(result), sheetName);
   return wb;
 }
 

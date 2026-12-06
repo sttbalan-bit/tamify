@@ -49,18 +49,22 @@ export const SavedFileBanner: React.FC<SavedFileBannerProps> = ({ compact = fals
 
   return (
     <div
-      className={`bg-[#00FF66]/10 border border-[#00FF66]/40 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-        compact ? 'p-2.5' : 'p-3'
+      role="status"
+      className={`rounded-xl bg-success-soft border border-success/25 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+        compact ? 'p-3' : 'p-3.5'
       }`}
     >
       <div className="flex items-start gap-2.5 min-w-0">
-        <CheckCircle2 className="w-4 h-4 text-[#00FF66] shrink-0 mt-0.5" />
+        <span className="w-7 h-7 rounded-lg bg-success/15 text-success flex items-center justify-center shrink-0">
+          <CheckCircle2 className="w-4 h-4" />
+        </span>
         <div className="min-w-0">
-          <p className="font-bold text-white truncate">
-            சேமிக்கப்பட்டது: <span className="text-[#00FF66]">{savedInfo.fileName}</span>
+          <p className="font-semibold text-ink truncate">
+            <span className="tamil">சேமிக்கப்பட்டது:</span>{' '}
+            <span className="font-mono text-success">{savedInfo.fileName}</span>
           </p>
-          <p className="text-[11px] font-mono text-gray-300 truncate">
-            இடம்: {savedInfo.displayLocation}
+          <p className="text-[11px] text-muted truncate">
+            <span className="tamil">இடம்:</span> <span className="font-mono">{savedInfo.displayLocation}</span>
           </p>
         </div>
       </div>
@@ -71,31 +75,32 @@ export const SavedFileBanner: React.FC<SavedFileBannerProps> = ({ compact = fals
             <button
               type="button"
               onClick={() => openLastSavedFileSafely()}
-              className="bg-[#00FF66] hover:bg-[#00e65c] text-black font-black px-2.5 py-1.5 text-[11px] uppercase flex items-center gap-1 cursor-pointer"
+              className="btn btn-success btn-sm"
               title="Open file in Word / Excel / PDF viewer"
             >
-              <ExternalLink className="w-3 h-3" />
-              <span>திற (Open)</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span className="tamil">திற</span>
+              <span className="font-normal opacity-80">Open</span>
             </button>
 
             <button
               type="button"
               onClick={() => shareLastSavedFileSafely()}
-              className="bg-white/10 hover:bg-white/20 text-white border border-white/15 font-bold px-2.5 py-1.5 text-[11px] uppercase flex items-center gap-1 cursor-pointer"
+              className="btn btn-secondary btn-sm"
               title="Share exported file"
             >
-              <Share2 className="w-3 h-3" />
-              <span>பகிர்</span>
+              <Share2 className="w-3.5 h-3.5" />
+              <span className="tamil">பகிர்</span>
             </button>
 
             <button
               type="button"
               onClick={() => openDownloadsFolderSafely()}
-              className="bg-[#FFB800]/15 hover:bg-[#FFB800] text-[#FFB800] hover:text-black border border-[#FFB800]/40 font-bold px-2.5 py-1.5 text-[11px] uppercase flex items-center gap-1 cursor-pointer"
+              className="btn btn-secondary btn-sm"
               title="Open Downloads folder"
             >
-              <FolderOpen className="w-3 h-3" />
-              <span>கோப்புறை</span>
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span className="tamil">கோப்புறை</span>
             </button>
           </>
         )}
@@ -103,20 +108,21 @@ export const SavedFileBanner: React.FC<SavedFileBannerProps> = ({ compact = fals
         <button
           type="button"
           onClick={handleCopyPath}
-          className="bg-white/5 hover:bg-white/15 text-gray-200 border border-white/10 px-2 py-1.5 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
+          className="btn btn-ghost btn-sm"
           title="Copy file path"
         >
-          {copiedPath ? <Check className="w-3 h-3 text-[#00FF66]" /> : <Copy className="w-3 h-3" />}
+          {copiedPath ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
           <span>{copiedPath ? 'Copied' : 'Path'}</span>
         </button>
 
         <button
           type="button"
           onClick={clearLastSavedFile}
-          className="p-1 text-gray-400 hover:text-white cursor-pointer"
+          className="w-8 h-8 rounded-lg flex items-center justify-center text-muted hover:text-ink hover:bg-ink/5 transition-colors cursor-pointer"
           title="Dismiss"
+          aria-label="Dismiss"
         >
-          <X className="w-3.5 h-3.5" />
+          <X className="w-4 h-4" />
         </button>
       </div>
     </div>

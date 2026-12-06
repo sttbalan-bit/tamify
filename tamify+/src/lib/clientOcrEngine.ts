@@ -14,6 +14,7 @@ import {
 } from './androidBridge';
 import { callGeminiWithFallback } from './geminiRestClient';
 import { extractPdfLocally } from './pdfExtractor';
+import { normaliseLayoutText } from './layoutText';
 
 export interface OcrRequestPayload {
   imageBase64?: string;
@@ -523,6 +524,9 @@ export async function runTamifyOcrEnsemble(payload: OcrRequestPayload): Promise<
             `Detected ${pdfExtraction.tables.length} coordinate-aligned table(s)`
           ]
         );
+        if (pdfExtraction.layout) {
+          offlineResult.pdfLayout = normaliseLayoutText(pdfExtraction.layout, offlineResult.fullUnicodeText);
+        }
         return offlineResult;
       }
 

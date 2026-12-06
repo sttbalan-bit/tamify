@@ -1,0 +1,53 @@
+# Status
+
+_Last updated: 2026-12-06 (exact-layout + model template session)_
+
+## Current state
+- Branch `main`; last commit `68a6432`. **All work since is uncommitted** in the working tree.
+- `npm test` **128/128**, `npm run lint` clean, `npm run build` passes, debug APK builds.
+- `Android/tamify-debug.apk` rebuilt 2026-12-06 17:20 (exact-layout Word/Excel, Tamil shuffle fixes, model-letter template, Tamil keyboards, phrase bank, reply mic, Downloads shortcut).
+- UI redesigned to the design system in design.md (light default + dark toggle); all live screens on tokens.
+- PDF toolkit: P1 Reader, P2 Organizer (Android-only), **P3 Searchable Tamil PDF**
+  (web + WebView, new "Searchable" tab).
+- OCR evidence work complete through Cycle 22 (see ocr-cycles.md).
+
+## Phase 3 — what's verified vs not
+- Verified (tests, group 19): band detection; band↔line reconciliation; rotation
+  matrices cross-checked by pdf.js viewport; exact Tamil Unicode round-trip incl.
+  pre-base vowels; pages with existing text skipped; /Rotate preserved.
+- Word-level positions checked visually on the real 1968 Gazette scan
+  (test-fixtures/gazette1968_tesseract) with Tesseract lines: lines, words and
+  table cells land on their ink.
+- NOT verified: clicking through the UI in a browser; real Gemini OCR; running
+  the APK on a device (voice-over needs a device with a Tamil TTS voice).
+
+## Next candidates
+1. **Start here next session:** ask the user to try the new APK / web on their own PDFs: PDF→Word/Excel exact layout, and DEO/CEO model letters (PDF) as reply templates. Then on-device check of voice typing, voice-over, Searchable tab.
+   - Model template works for **digital-PDF** models; `.docx`/`.txt` models still use the text fill (fillModelLetter) — next: edit the .docx XML in place to keep its formatting.
+   - Exact layout is skipped when the coordinate extractor found an unruled data table (≥3 cols) the ruled-grid layout cannot see (falls back to the old exporter).
+2. Ask user whether to commit (all work since 68a6432 is uncommitted).
+3. Manual smoke test of the Searchable tab in a browser with a real scan + Gemini key.
+4. Phase 3 follow-ups: non-Tamil-font fallback for dropped chars, batch multiple PDFs.
+5. Unused components (never rendered): SideBySideEditor, PronunciationContextPanel, ConfidenceHeatmap, DocumentUploader, KeezhadiTypewriterView, LegacyConverterToolbox, MultilingualIndicStudio, OpenTamilAnalyzer, PipelineVisualizer, PublishedTestDocsViewer, AndroidLiteView; ReplyLetterModal is wired but never opened. Ask user: delete or resurface?
+6. Phase 5 (referenced in UI): unlock password-protected PDFs. Phase 4 undefined.
+7. OCR Cycle 23: real 1968 Gazette fixture → dual-source disagreement ranking.
+
+## Known issues
+- README is AI Studio boilerplate; `package.json` name is `react-example`.
+- Searchable chunk ~1.3 MB (fontkit), lazy-loaded.
+- Visual check tooling lives in the session scratchpad (puppeteer-core + Edge); recreate if needed.
+
+## Done log
+- 2026-12-06: **tamilvu.org review → own implementations** (TVA states no licence for its TAU/TAC fonts or keyboard drivers; site reuse needs permission by email to tva@tn.gov.in, so NOTHING from tamilvu.org is bundled). Added: Tamil99 + phonetic typing in every DictationField (`tamilKeyboard.ts`, Aa/த99/ஒலி toggle, physical keyboards; phones use their own Tamil keyboard); TAU font names in Word export pickers with a link to TVA's official font page (`tamilFonts.ts`; fonts must be installed by the user); reply-letter Word font picker; official-letter phrase bank + TVA dictionary link (`officialPhrases.ts`, `PhraseBank`); mic + keyboards on the reply editor (select a sentence and speak = rephrase); header **பதிவிறக்கம்** shortcut (`DownloadsButton`: Android opens Downloads/Tamify via DocumentsContract, falls back to system Downloads; web lists this session's files with open/save-again + Ctrl+J hint). Browser-verified. +3 tests.
+  - Open question for user: email TVA for permission if they want TAU fonts bundled/embedded (e.g. in PDF exports).
+- 2026-12-06: **Exact-layout PDF→Word/Excel + Tamil shuffle fixes + model-letter template.**
+  - Tamil: pdf.js patch keeps U+00AD (scripts/patch-pdfjs.mjs, pre-build/test/install); visual-order prebase signs reordered (visualTamilOrder.ts); Word+TAU-Marutham ToUnicode corruption repaired from embedded cmap (toUnicodeRepair.ts); TN-Govt legacy slot fixes incl. "/}(" = டி in reference numbers. Verified on RTI DEO / CEO letters and the 19-page seniority list in Downloads.
+  - Layout: pdfLayout.ts (lines, segments, ruled tables w/ merges) → layoutModel.ts (paragraphs, hanging/first-line indents, pitch) → layoutDocx.ts (per-page sections, PDF page size, PDF line breaks kept, tabs) / layoutXlsx.ts (cross-page table consolidation, merges, widths). Wired via usableLayout() in docxGenerator/excelGenerator; clientOcrEngine attaches pdfLayout. Word quirks found: no tab stop on the hanging-indent position; no justify/condense on tabbed lines.
+  - Verified by rendering through MS Word COM: DEO + CEO letters match line for line; seniority list 19→19 pages; Excel 646 rows, header once, no gaps.
+  - Model letter (digital PDF) = exact template (modelTemplate.ts): fills ந.க.எண்/நாள்/பொருள்/பார்வை (drops model refs)/பெறுநர் (column or block), replaces only the body with the reply (buildReplyParagraphs: stance + officer's text); preview canvas (layoutRender.ts, LayoutLetterView); Word/PDF/JPEG from the template; Edit view edits reply content only. Reply-content field has voice typing. Browser-verified; model still discarded right after creation. +5 tests (group 24).
+- 2026-12-06: **Voice typing** (mic + த/En switch) in receiver address, subject and sender address (`src/lib/dictation.ts`, `DictationField`). Dictation goes to the cursor; a selected word is replaced (voice correction). Web = Web Speech API (Chrome/Edge, online); APK = native `TamifyDictation` bridge (RecognizerIntent dialog, manifest RECOGNIZE_SPEECH query, no mic permission). Address fields are multi-line; first line of sender address signs the letter. Verified in Edge with a simulated recogniser; real-phone mic test still pending. +2 tests.
+- 2026-12-05: Reply screen: **department model reply letter** upload on top (`src/lib/modelLetter.ts`: .docx/digital PDF/.txt parsed on device, scans/images refused; fills பொருள்/பார்வை/ந.க.எண்/நாள்/பெறுநர்/{{placeholders}}). PRIVACY RULE (user): model letter never goes to server/Gemini/storage and is dropped from state the moment the reply is created — enforced by a test. Left = incoming letter as rendered PDF pages (`LetterPreviews.IncomingLetterView`), right = Word-page view / edit toggle (`WordPageView`, same roles as exports). New `paper` colour token. அனுப்புநர்/பெறுநர் lines are labels in `lineRole`. Verified in Edge: no request/storage contains the model text. +6 tests.
+- 2026-12-05: Indigo & Saffron redesign (tokens in index.css, self-hosted fonts, ThemeToggle, 4 parallel agents per area, Android native colours). Voice-over buttons added to the live output screen (previous speak UI was in unused components). Word page header removed. Reply letter **Save as** Word/PDF/JPEG/Excel (`letterExport`, `letterLayout`, `SaveAsMenu`; PDF/JPEG rendered by browser canvas, PDF has searchable text layer). Letter conventions in `documentBlocks.lineRole` (பொருள்/பார்வை labels, closing block right). +2 tests.
+- 2026-12-05: Voice-over fixed (native Android TTS bridge + TTS queries; web picks a real Tamil voice, chunks text, shows install help). Excel keeps document layout per user rule; styled cells via xlsx-js-style. Word tables get content-proportional column widths (Word/Excel share `documentBlocks`). Searchable PDF: DP line alignment + word-level boxes. APK rebuilt. +4 tests.
+- 2026-12-05: Phase 3 Searchable Tamil PDF (src/searchable/, +3 tests, `@pdf-lib/fontkit`, Noto Sans Tamil font).
+- 2026-12-05: Created CLAUDE.md + docs/claude/ layout; installed deps; verified baseline 103/103.

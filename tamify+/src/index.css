@@ -1,1 +1,225 @@
 @import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/noto-sans-tamil";
+@import "@fontsource-variable/jetbrains-mono";
+
+/*
+ * Tamify design system — "Indigo & Saffron".
+ * Semantic tokens only: components use bg-surface / text-ink / bg-primary …,
+ * never raw hex. Light is the default; `.dark` on <html> switches the palette.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --bg: #f6f7fb;
+  --surface: #ffffff;
+  --surface-2: #f1f3f9;
+  --surface-3: #e8ebf4;
+  --paper: #ffffff;
+  --paper-ink: #111827;
+  --line: #e2e5ef;
+  --line-strong: #cdd2e1;
+  --ink: #1b1f3b;
+  --ink-2: #3f4566;
+  --muted: #6b7194;
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-soft: #eef0ff;
+  --on-primary: #ffffff;
+  --accent: #f59e0b;
+  --accent-hover: #d97706;
+  --accent-soft: #fff6e5;
+  --on-accent: #1b1f3b;
+  --success: #0d9488;
+  --success-hover: #0f766e;
+  --success-soft: #e6f6f4;
+  --warning: #b45309;
+  --warning-soft: #fef3e2;
+  --danger: #dc2626;
+  --danger-soft: #fdecec;
+  --info: #0284c7;
+  --info-soft: #e7f3fb;
+  --shadow-color: 228 30% 25%;
+  --hero-from: #4f46e5;
+  --hero-to: #7c3aed;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: #0b1020;
+  --surface: #131a2e;
+  --surface-2: #0f1526;
+  --surface-3: #1b2440;
+  --paper: #fbfbf8;
+  --paper-ink: #111827;
+  --line: #222b47;
+  --line-strong: #2f3a5c;
+  --ink: #e8eaf6;
+  --ink-2: #c3c7de;
+  --muted: #8b91b3;
+  --primary: #818cf8;
+  --primary-hover: #a5b4fc;
+  --primary-soft: #1e2350;
+  --on-primary: #0b1020;
+  --accent: #fbbf24;
+  --accent-hover: #fcd34d;
+  --accent-soft: #2a2110;
+  --on-accent: #0b1020;
+  --success: #2dd4bf;
+  --success-hover: #5eead4;
+  --success-soft: #0f2a2b;
+  --warning: #fbbf24;
+  --warning-soft: #2a2110;
+  --danger: #f87171;
+  --danger-soft: #2c1517;
+  --info: #38bdf8;
+  --info-soft: #0f2536;
+  --shadow-color: 230 50% 3%;
+  --hero-from: #312e81;
+  --hero-to: #4c1d95;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-paper: var(--paper);
+  --color-paper-ink: var(--paper-ink);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-on-primary: var(--on-primary);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-success: var(--success);
+  --color-success-hover: var(--success-hover);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+
+  --font-sans: "Plus Jakarta Sans Variable", "Noto Sans Tamil Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-tamil: "Noto Sans Tamil Variable", "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", monospace;
+
+  --radius-card: 1rem;
+  --shadow-card: 0 1px 2px hsl(var(--shadow-color) / 0.06), 0 4px 16px -4px hsl(var(--shadow-color) / 0.10);
+  --shadow-pop: 0 2px 4px hsl(var(--shadow-color) / 0.08), 0 16px 40px -8px hsl(var(--shadow-color) / 0.22);
+  --shadow-glow: 0 8px 24px -6px color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+  }
+  body {
+    @apply bg-bg text-ink font-sans antialiased;
+    font-feature-settings: "ss01", "cv11";
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
+    color: var(--ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  /* Tamil script needs a touch more line height for vowel signs above/below. */
+  :lang(ta) {
+    line-height: 1.7;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+}
+
+@utility card {
+  @apply bg-surface border border-line rounded-[var(--radius-card)] shadow-[var(--shadow-card)];
+}
+@utility card-inset {
+  @apply bg-surface-2 border border-line rounded-xl;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold
+    transition-all duration-150 cursor-pointer select-none
+    disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.98];
+}
+@utility btn-sm {
+  @apply px-3 py-1.5 text-xs rounded-lg;
+}
+@utility btn-primary {
+  @apply bg-primary text-on-primary hover:bg-primary-hover shadow-[var(--shadow-glow)];
+}
+@utility btn-accent {
+  @apply bg-accent text-on-accent hover:bg-accent-hover;
+}
+@utility btn-success {
+  @apply bg-success text-white hover:bg-success-hover dark:text-bg;
+}
+@utility btn-secondary {
+  @apply bg-surface text-ink border border-line-strong hover:bg-surface-2 hover:border-primary/40;
+}
+@utility btn-ghost {
+  @apply text-ink-2 hover:bg-ink/5 hover:text-ink;
+}
+@utility btn-danger {
+  @apply bg-danger-soft text-danger hover:bg-danger hover:text-white;
+}
+@utility input {
+  @apply w-full bg-surface border border-line-strong rounded-xl px-3.5 py-2.5 text-sm text-ink
+    placeholder:text-muted outline-none transition
+    focus:border-primary focus:ring-4 focus:ring-primary/15;
+}
+@utility label {
+  @apply block text-xs font-semibold text-ink-2 mb-1.5;
+}
+@utility chip {
+  @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold;
+}
+@utility chip-primary { @apply chip bg-primary-soft text-primary; }
+@utility chip-accent { @apply chip bg-accent-soft text-warning dark:text-accent; }
+@utility chip-success { @apply chip bg-success-soft text-success; }
+@utility chip-danger { @apply chip bg-danger-soft text-danger; }
+@utility chip-muted { @apply chip bg-surface-3 text-ink-2; }
+@utility section-title {
+  @apply text-base sm:text-lg font-bold text-ink tracking-tight;
+}
+@utility eyebrow {
+  @apply text-[11px] font-semibold uppercase tracking-[0.08em] text-muted;
+}
+@utility tamil {
+  font-family: var(--font-tamil);
+}
+/* Signature brand gradient (hero, logo tile). */
+@utility brand-gradient {
+  background: linear-gradient(135deg, var(--hero-from), var(--hero-to));
+}
+/* Subtle kolam-dot texture for hero areas. */
+@utility kolam-dots {
+  background-image: radial-gradient(color-mix(in srgb, var(--accent) 35%, transparent) 1px, transparent 1.2px);
+  background-size: 18px 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var readerBridge: ReaderBridge
     private lateinit var pdfToolkitEngine: PdfToolkitEngine
     private lateinit var pdfOpBridge: PdfOpBridge
+    private lateinit var speech: TamifySpeech
     private lateinit var rootContainer: FrameLayout
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
@@ -73,6 +74,12 @@ class MainActivity : AppCompatActivity() {
                     req.deny()
                 }
             }
+        }
+
+    private lateinit var dictation: TamifyDictation
+    private val dictationLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            dictation.onResult(result)
         }
 
     private val fileChooserLauncher =
@@ -158,6 +165,12 @@ class MainActivity : AppCompatActivity() {
                 pb.launchMultiPicker = { multiPdfPickerLauncher.launch(arrayOf("application/pdf")) }
             }
             addJavascriptInterface(pdfOpBridge, "TamifyPdf")
+            speech = TamifySpeech(this@MainActivity, this)
+            addJavascriptInterface(speech, "TamifySpeech")
+            dictation = TamifyDictation(this@MainActivity, this).also { d ->
+                d.launch = { intent -> dictationLauncher.launch(intent) }
+            }
+            addJavascriptInterface(dictation, "TamifyDictation")
 
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
@@ -311,6 +324,11 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("https://appassets.androidplatform.net/index.html")
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::speech.isInitialized) speech.refreshLanguage()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncomingIntent(intent)
@@ -324,6 +342,9 @@ class MainActivity : AppCompatActivity() {
         }
         if (::pdfOpBridge.isInitialized) {
             pdfOpBridge.shutdown()
+        }
+        if (::speech.isInitialized) {
+            speech.shutdown()
         }
         if (::pdfReaderManager.isInitialized) {
             pdfReaderManager.closeAll()
@@ -340,6 +361,8 @@ class MainActivity : AppCompatActivity() {
         snackbar.setAction("Open") {
             openSavedFile(saved)
         }
+        snackbar.setBackgroundTint(ContextCompat.getColor(this, R.color.tamify_ink))
+        snackbar.setActionTextColor(ContextCompat.getColor(this, R.color.tamify_accent))
         snackbar.show()
     }
 

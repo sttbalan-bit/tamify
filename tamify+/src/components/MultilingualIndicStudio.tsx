@@ -56,21 +56,21 @@ export const MultilingualIndicStudio: React.FC<MultilingualIndicStudioProps> = (
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       {/* Header Banner */}
-      <div className="bg-[#12141A] border border-white/10 p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-surface border border-line p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-[#00FF66] text-black flex items-center justify-center font-black text-2xl shadow-lg shadow-[#00FF66]/20">
+          <div className="w-12 h-12 bg-success text-on-primary flex items-center justify-center font-black text-2xl shadow-lg shadow-success/20">
             <Globe className="w-7 h-7" />
           </div>
           <div>
             <div className="flex items-center gap-3">
-              <h2 className="text-xl font-black uppercase text-white tracking-tight">
+              <h2 className="text-xl font-black uppercase text-ink tracking-tight">
                 பாரதிய மொழிகள் & வரிவடிவ மாற்றகம் (Pan-Indian Languages & Transliteration Studio)
               </h2>
-              <span className="bg-[#00FF66]/10 text-[#00FF66] text-[10px] font-mono font-bold px-2 py-0.5 border border-[#00FF66]/20">
+              <span className="bg-success/10 text-success text-[10px] font-mono font-bold px-2 py-0.5 border border-success/20">
                 MULTI-SCRIPT AKSHARA ENGINE
               </span>
             </div>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-muted mt-0.5">
               Lossless Akshara-level phonetic conversion between Tamil, Hindi (Devanagari), Telugu, Malayalam, Kannada, Bengali, and ISO 15919 Romanized English.
             </p>
           </div>
@@ -79,9 +79,9 @@ export const MultilingualIndicStudio: React.FC<MultilingualIndicStudioProps> = (
         {currentResult && (
           <button
             onClick={handleLoadCurrentDoc}
-            className="bg-white/10 hover:bg-white/20 active:scale-95 text-white border border-white/20 px-4 py-2 text-xs font-bold uppercase transition-all flex items-center gap-2 cursor-pointer"
+            className="bg-ink/[0.06] hover:bg-ink/10 active:scale-95 text-ink border border-line-strong px-4 py-2 text-xs font-bold uppercase transition-all flex items-center gap-2 cursor-pointer"
           >
-            <FileText className="w-4 h-4 text-[#00FF66]" />
+            <FileText className="w-4 h-4 text-success" />
             <span>LOAD CURRENT ACTIVE DOCUMENT</span>
           </button>
         )}
@@ -89,8 +89,8 @@ export const MultilingualIndicStudio: React.FC<MultilingualIndicStudioProps> = (
 
       {/* Target Language Selector Grid */}
       <div className="space-y-3">
-        <label className="text-xs font-mono font-bold uppercase tracking-wider text-gray-400 flex items-center gap-2">
-          <Languages className="w-4 h-4 text-[#FFB800]" />
+        <label className="text-xs font-mono font-bold uppercase tracking-wider text-muted flex items-center gap-2">
+          <Languages className="w-4 h-4 text-primary" />
           <span>இலக்கு மொழி / வரிவடிவம் (SELECT TARGET SCRIPT / LANGUAGE):</span>
         </label>
 
@@ -103,21 +103,21 @@ export const MultilingualIndicStudio: React.FC<MultilingualIndicStudioProps> = (
                 onClick={() => setSelectedTargetLang(lang.code)}
                 className={`p-3 text-left border transition-all cursor-pointer flex flex-col justify-between ${
                   isSelected
-                    ? 'bg-[#181B22] border-[#00FF66] shadow-md shadow-[#00FF66]/10 scale-[1.02]'
-                    : 'bg-[#12141A] border-white/10 text-gray-400 hover:text-white hover:bg-white/5'
+                    ? 'bg-surface border-success shadow-md shadow-success/10 scale-[1.02]'
+                    : 'bg-surface border-line text-muted hover:text-ink hover:bg-ink/[0.04]'
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-black uppercase text-white">{lang.name}</span>
+                    <span className="text-xs font-black uppercase text-ink">{lang.name}</span>
                     <span
                       className="w-2 h-2 rounded-full"
                       style={{ backgroundColor: lang.badgeColor }}
                     />
                   </div>
-                  <div className="text-sm font-bold text-[#FFB800] mt-1">{lang.nativeName}</div>
+                  <div className="text-sm font-bold text-primary mt-1">{lang.nativeName}</div>
                 </div>
-                <div className="text-[9px] font-mono text-gray-400 mt-2 truncate">
+                <div className="text-[9px] font-mono text-muted mt-2 truncate">
                   {lang.family}
                 </div>
               </button>
@@ -129,13 +129,13 @@ export const MultilingualIndicStudio: React.FC<MultilingualIndicStudioProps> = (
       {/* Side-by-Side Live Transliteration Stage */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Source Box (Tamil Unicode) */}
-        <div className="bg-[#12141A] border border-white/10 p-5 flex flex-col space-y-3">
-          <div className="flex items-center justify-between text-xs font-mono font-bold text-gray-400 uppercase">
-            <span className="text-[#FFB800] flex items-center gap-1.5">
+        <div className="bg-surface border border-line p-5 flex flex-col space-y-3">
+          <div className="flex items-center justify-between text-xs font-mono font-bold text-muted uppercase">
+            <span className="text-primary flex items-center gap-1.5">
               <FileText className="w-4 h-4" />
               <span>மூலத் தமிழ் ஆவணம் (Source Tamil Unicode)</span>
             </span>
-            <span className="text-[10px] text-gray-400">
+            <span className="text-[10px] text-muted">
               {sourceText.length} Chars
             </span>
           </div>
@@ -144,15 +144,15 @@ export const MultilingualIndicStudio: React.FC<MultilingualIndicStudioProps> = (
             value={sourceText}
             onChange={(e) => setSourceText(e.target.value)}
             rows={12}
-            className="w-full flex-1 bg-black/60 border border-white/10 p-4 text-white font-sans text-sm leading-relaxed focus:outline-none focus:border-[#FFB800]"
+            className="w-full flex-1 bg-black/60 border border-line p-4 text-ink font-sans text-sm leading-relaxed focus:outline-none focus:border-primary"
             placeholder="தமிழ் உரையை இங்கே உள்ளிடவும்..."
           />
         </div>
 
         {/* Target Box (Converted Indian Script) */}
-        <div className="bg-[#12141A] border border-white/10 p-5 flex flex-col space-y-3">
-          <div className="flex items-center justify-between text-xs font-mono font-bold text-gray-400 uppercase">
-            <span className="text-[#00FF66] flex items-center gap-1.5">
+        <div className="bg-surface border border-line p-5 flex flex-col space-y-3">
+          <div className="flex items-center justify-between text-xs font-mono font-bold text-muted uppercase">
+            <span className="text-success flex items-center gap-1.5">
               <Sparkles className="w-4 h-4" />
               <span>
                 மாற்றப்பட்ட வரிவடிவம் ({SUPPORTED_INDIC_LANGUAGES.find(l => l.code === selectedTargetLang)?.name})
@@ -162,19 +162,19 @@ export const MultilingualIndicStudio: React.FC<MultilingualIndicStudioProps> = (
             <div className="flex items-center gap-2">
               <button
                 onClick={handleCopy}
-                className="bg-white/10 hover:bg-white/20 text-white px-3 py-1 text-[11px] font-bold uppercase transition-all flex items-center gap-1 cursor-pointer"
+                className="bg-ink/[0.06] hover:bg-ink/10 text-ink px-3 py-1 text-[11px] font-bold uppercase transition-all flex items-center gap-1 cursor-pointer"
               >
-                {isCopied ? <Check className="w-3.5 h-3.5 text-[#00FF66]" /> : <Copy className="w-3.5 h-3.5 text-[#00FF66]" />}
+                {isCopied ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5 text-success" />}
                 <span>{isCopied ? 'COPIED' : 'COPY'}</span>
               </button>
             </div>
           </div>
 
-          <div className="w-full flex-1 bg-black/60 border border-[#00FF66]/20 p-4 text-[#00FF66] font-sans text-base leading-relaxed overflow-y-auto min-h-[250px] whitespace-pre-wrap selection:bg-[#00FF66]/30">
+          <div className="w-full flex-1 bg-black/60 border border-success/20 p-4 text-success font-sans text-base leading-relaxed overflow-y-auto min-h-[250px] whitespace-pre-wrap selection:bg-success/30">
             {convertedOutput || 'Transliterated output will appear here...'}
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-gray-400 font-mono pt-1">
+          <div className="flex items-center justify-between text-[11px] text-muted font-mono pt-1">
             <span>Encoding standard: Indic Unicode Block</span>
             <span>Target script code: {selectedTargetLang.toUpperCase()}</span>
           </div>
@@ -182,40 +182,40 @@ export const MultilingualIndicStudio: React.FC<MultilingualIndicStudioProps> = (
       </div>
 
       {/* Multilingual Official Government & Legal Lexicon Templates */}
-      <div className="bg-[#12141A] border border-white/10 p-6 space-y-4">
+      <div className="bg-surface border border-line p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <BookOpen className="w-5 h-5 text-[#FFB800]" />
-            <h3 className="text-base font-black uppercase text-white tracking-tight">
+            <BookOpen className="w-5 h-5 text-primary" />
+            <h3 className="text-base font-black uppercase text-ink tracking-tight">
               பல்மொழி அரசு மற்றும் சட்ட விதிமுறைகள் (Pan-Indian Government Lexicon Equivalents)
             </h3>
           </div>
-          <span className="text-xs font-mono text-gray-400">OFFICIAL GLOSSARY</span>
+          <span className="text-xs font-mono text-muted">OFFICIAL GLOSSARY</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {MULTILINGUAL_GOV_TEMPLATES.map((tmpl, idx) => (
             <div
               key={idx}
-              className="bg-black/40 border border-white/10 p-4 space-y-2 hover:border-[#00FF66]/40 transition-all"
+              className="bg-black/40 border border-line p-4 space-y-2 hover:border-success/40 transition-all"
             >
-              <div className="text-sm font-bold text-[#FFB800]">{tmpl.tamil}</div>
-              <div className="text-xs font-semibold text-white">{tmpl.english}</div>
-              <div className="grid grid-cols-2 gap-2 text-[11px] text-gray-300 pt-2 border-t border-white/10 font-sans">
+              <div className="text-sm font-bold text-primary">{tmpl.tamil}</div>
+              <div className="text-xs font-semibold text-ink">{tmpl.english}</div>
+              <div className="grid grid-cols-2 gap-2 text-[11px] text-ink-2 pt-2 border-t border-line font-sans">
                 <div>
-                  <span className="text-[9px] font-mono text-gray-400 block">HINDI</span>
+                  <span className="text-[9px] font-mono text-muted block">HINDI</span>
                   {tmpl.hindi}
                 </div>
                 <div>
-                  <span className="text-[9px] font-mono text-gray-400 block">TELUGU</span>
+                  <span className="text-[9px] font-mono text-muted block">TELUGU</span>
                   {tmpl.telugu}
                 </div>
                 <div>
-                  <span className="text-[9px] font-mono text-gray-400 block">MALAYALAM</span>
+                  <span className="text-[9px] font-mono text-muted block">MALAYALAM</span>
                   {tmpl.malayalam}
                 </div>
                 <div>
-                  <span className="text-[9px] font-mono text-gray-400 block">KANNADA</span>
+                  <span className="text-[9px] font-mono text-muted block">KANNADA</span>
                   {tmpl.kannada}
                 </div>
               </div>

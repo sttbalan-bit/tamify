@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.widget.Toast
@@ -59,6 +60,24 @@ class TamifyBridge(
     @JavascriptInterface
     fun openDownloadsFolder() {
         activity.runOnUiThread {
+            // 1. Downloads/Tamify itself, in the system Files app.
+            try {
+                val folder = DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents",
+                    "primary:Download/Tamify"
+                )
+                val viewFolder = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(folder, DocumentsContract.Document.MIME_TYPE_DIR)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                if (viewFolder.resolveActivity(activity.packageManager) != null) {
+                    activity.startActivity(viewFolder)
+                    return@runOnUiThread
+                }
+            } catch (_: Exception) {
+                // fall through to the Downloads app
+            }
+            // 2. The system Downloads list.
             try {
                 val downloadsIntent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

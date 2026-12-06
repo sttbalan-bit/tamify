@@ -39,7 +39,9 @@ export interface ReturnLetterOptions {
 export interface ReturnLetterDraft {
   title: string;
   bodyText: string;
-  generatedBy: 'GEMINI_AI' | 'OFFLINE_TEMPLATE';
+  generatedBy: 'GEMINI_AI' | 'OFFLINE_TEMPLATE' | 'MODEL_LETTER';
+  /** Department model letter kept as an exact-format template; bodyText is then the reply content only. */
+  template?: import('./modelTemplate').ModelTemplate;
   brief: ExtractedLetterBrief;
 }
 
@@ -100,6 +102,40 @@ export function extractLetterBrief(result: OCRProcessResult): ExtractedLetterBri
   };
 }
 
+const ENGLISH_DECISION: Record<ReplyStance, string> = {
+    APPROVE:
+      'After careful verification of the cited records and enclosures, your request has been approved. Necessary administrative action is hereby ordered accordingly.',
+    ACKNOWLEDGE_REVIEW:
+      'Receipt of your letter referenced above is hereby acknowledged. The matter is currently under administrative scrutiny, and final orders will be communicated in due course.',
+    REQUEST_CLARIFICATION:
+      'Upon scrutinizing your representation, additional supporting documents / clarifications are required to proceed further. Kindly furnish the attested copies within 7 working days.',
+    DECLINE:
+      'After examining the existing rules and records, I regret to inform you that your request cannot be acceded to under the extant guidelines.'
+};
+
+const TAMIL_DECISION: Record<ReplyStance, string> = {
+    APPROVE:
+      'பார்வையில் காணும் தங்களின் கடிதம் மற்றும் இணைப்பு ஆவணங்கள் கவனமாகப் பரிசீலிக்கப்பட்டு, தங்களின் கோரிக்கைக்கு ஒப்புதல் அளிக்கப்படுகிறது. அதன்படி உரிய மேல் நடவடிக்கை எடுக்க ஆணையிடப்படுகிறது.',
+    ACKNOWLEDGE_REVIEW:
+      'பார்வையில் காணும் தங்களின் கடிதம் இவ்வலுவலகத்தில் பெற்றுக்கொள்ளப்பட்டது. அக்கடிதத்தில் கோரப்பட்டுள்ள பொருள் குறித்து உரிய ஆவணங்கள் சரிபார்க்கப்பட்டு வருகின்றன; பரிசீலனைக்குப் பின்னர் இறுதி ஆணை வழங்கப்படும்.',
+    REQUEST_CLARIFICATION:
+      'பார்வையில் காணும் தங்களின் கடிதத்தின் மீது மேல் நடவடிக்கை மேற்கொள்ள, தொடர்புடைய சான்றளிக்கப்பட்ட கூடுதல் ஆவணங்கள் மற்றும் விளக்க அறிக்கையை 7 வேலை நாட்களுக்குள் சமர்ப்பிக்குமாறு கேட்டுக்கொள்ளப்படுகிறது.',
+    DECLINE:
+      'பார்வையில் காணும் தங்களின் கடிதம் நடைமுறையில் உள்ள அரசு விதிகளின்படி ஆய்வு செய்யப்பட்டது. தற்போதைய விதிமுறைகளின்படி தங்களின் கோரிக்கையை ஏற்க இயலாது என்பதை வருத்தத்துடன் தெரிவித்துக்கொள்கிறோம்.'
+};
+
+/**
+ * Reply content only (no address / subject / signature): the decision paragraph
+ * and the officer's own instruction. Used inside a department model letter.
+ */
+export function buildReplyParagraphs(options: Pick<ReturnLetterOptions, 'stance' | 'language' | 'customInstruction'>): string[] {
+  const own = options.customInstruction?.trim();
+  if (options.language === 'ENGLISH') return [ENGLISH_DECISION[options.stance], ...(own ? [own] : [])];
+  const out = [TAMIL_DECISION[options.stance], ...(own ? [own] : [])];
+  if (options.language === 'BILINGUAL') out.push(ENGLISH_DECISION[options.stance]);
+  return out;
+}
+
 export function buildOfflineReturnLetterDraft(
   result: OCRProcessResult,
   options: ReturnLetterOptions,
@@ -114,16 +150,7 @@ export function buildOfflineReturnLetterDraft(
   const refCite = [brief.referenceNumber, brief.letterDate].filter(Boolean).join(' • நாள்: ');
 
   if (options.language === 'ENGLISH') {
-    const decisionPara = {
-      APPROVE:
-        'After careful verification of the cited records and enclosures, your request has been approved. Necessary administrative action is hereby ordered accordingly.',
-      ACKNOWLEDGE_REVIEW:
-        'Receipt of your letter referenced above is hereby acknowledged. The matter is currently under administrative scrutiny, and final orders will be communicated in due course.',
-      REQUEST_CLARIFICATION:
-        'Upon scrutinizing your representation, additional supporting documents / clarifications are required to proceed further. Kindly furnish the attested copies within 7 working days.',
-      DECLINE:
-        'After examining the existing rules and records, I regret to inform you that your request cannot be acceded to under the extant guidelines.'
-    }[options.stance];
+    const decisionPara = ENGLISH_DECISION[options.stance];
 
     const extra = options.customInstruction?.trim()
       ? `\nAdditional Remarks: ${options.customInstruction.trim()}\n`
@@ -150,7 +177,7 @@ ${decisionPara}
 ${extra}
 Yours faithfully,
 
-${options.replyFromDesignation || 'Authorized Signatory'}`;
+${options.replyFromDesignation?.split('\n')[0].trim() || 'Authorized Signatory'}`;
 
     return {
       title: `Reply - ${brief.subject.slice(0, 40)}`,
@@ -160,16 +187,8 @@ ${options.replyFromDesignation || 'Authorized Signatory'}`;
     };
   }
 
-  const tamilDecision = {
-    APPROVE:
-      'பார்வையில் காணும் தங்களின் கடிதம் மற்றும் இணைப்பு ஆவணங்கள் கவனமாகப் பரிசீலிக்கப்பட்டு, தங்களின் கோரிக்கைக்கு ஒப்புதல் அளிக்கப்படுகிறது. அதன்படி உரிய மேல் நடவடிக்கை எடுக்க ஆணையிடப்படுகிறது.',
-    ACKNOWLEDGE_REVIEW:
-      'பார்வையில் காணும் தங்களின் கடிதம் இவ்வலுவலகத்தில் பெற்றுக்கொள்ளப்பட்டது. அக்கடிதத்தில் கோரப்பட்டுள்ள பொருள் குறித்து உரிய ஆவணங்கள் சரிபார்க்கப்பட்டு வருகின்றன; பரிசீலனைக்குப் பின்னர் இறுதி ஆணை வழங்கப்படும்.',
-    REQUEST_CLARIFICATION:
-      'பார்வையில் காணும் தங்களின் கடிதத்தின் மீது மேல் நடவடிக்கை மேற்கொள்ள, தொடர்புடைய சான்றளிக்கப்பட்ட கூடுதல் ஆவணங்கள் மற்றும் விளக்க அறிக்கையை 7 வேலை நாட்களுக்குள் சமர்ப்பிக்குமாறு கேட்டுக்கொள்ளப்படுகிறது.',
-    DECLINE:
-      'பார்வையில் காணும் தங்களின் கடிதம் நடைமுறையில் உள்ள அரசு விதிகளின்படி ஆய்வு செய்யப்பட்டது. தற்போதைய விதிமுறைகளின்படி தங்களின் கோரிக்கையை ஏற்க இயலாது என்பதை வருத்தத்துடன் தெரிவித்துக்கொள்கிறோம்.'
-  }[options.stance];
+
+  const tamilDecision = TAMIL_DECISION[options.stance];
 
   const extraTamil = options.customInstruction?.trim()
     ? `\nகூடுதல் குறிப்பு: ${options.customInstruction.trim()}\n`
@@ -209,7 +228,7 @@ ${tamilDecision}
 ${extraTamil}${bilingualSection}
 தங்கள் உண்மையுள்ள,
 
-${options.replyFromDesignation || 'அலுவலர் கையொப்பம்'}`;
+${options.replyFromDesignation?.split('\n')[0].trim() || 'அலுவலர் கையொப்பம்'}`;
 
   return {
     title: `பதில்_கடிதம்_${brief.subject.slice(0, 30)}`,
@@ -301,7 +320,7 @@ Respond in JSON with fields: title (short document title) and bodyText (clean fo
 
 export async function generateReturnLetterDocxBlob(
   draft: ReturnLetterDraft,
-  fontFamily: 'TAU-Marutham' | 'Nirmala UI' | 'Noto Sans Tamil' | 'Latha' = 'TAU-Marutham'
+  fontFamily: import('./tamilFonts').TamilWordFont = 'TAU-Marutham'
 ): Promise<Blob> {
   const ocrLike = runDeterministicOfflineOcr(draft.bodyText, 'UNICODE', draft.title);
   return await generateTamilDocxBlob(ocrLike, {

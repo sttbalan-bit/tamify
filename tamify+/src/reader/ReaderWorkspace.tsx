@@ -21,16 +21,42 @@ import {
   spreadFor,
   step,
 } from './readerLogic';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BookOpen,
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  FileText,
+  FolderOpen,
+  LayoutGrid,
+  Loader2,
+  Moon,
+  Printer,
+  Search,
+  Share2,
+  Smartphone,
+  Star,
+  Sun,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 
 if (typeof window !== 'undefined' && pdfjs.GlobalWorkerOptions) {
   pdfjs.GlobalWorkerOptions.workerSrc = './pdf.worker.min.mjs';
 }
 
+// Reading backdrop: 'dark' scopes the dark token palette to the page canvas only;
+// 'light' follows the app theme.
 type Theme = 'dark' | 'light';
-const THEMES: Record<Theme, { bg: string; bar: string; fg: string; accent: string }> = {
-  dark: { bg: '#0A0B0E', bar: '#0F1115', fg: '#E6E6E6', accent: '#FFB800' },
-  light: { bg: '#ECEDEF', bar: '#FFFFFF', fg: '#16181D', accent: '#B07A00' },
-};
+
+/** Compact toolbar button (icon-first, ≥40px tap target). */
+const tb = (active = false) =>
+  `btn btn-ghost btn-sm min-h-10 min-w-10 px-2.5 ${active ? 'bg-primary-soft text-primary hover:bg-primary-soft hover:text-primary' : ''}`;
+const Divider = () => <span aria-hidden className="hidden sm:block w-px h-6 bg-line mx-0.5" />;
 
 const PageImage: React.FC<{
   doc: OpenedDoc;
@@ -48,17 +74,11 @@ const PageImage: React.FC<{
   return (
     <div
       data-page={page}
-      style={{
-        width: cssWidth,
-        height: h,
-        background: '#fff',
-        position: 'relative',
-        flexShrink: 0,
-        boxShadow: '0 1px 6px #0006',
-      }}
+      className="relative shrink-0 bg-white rounded-sm ring-1 ring-ink/10 shadow-[var(--shadow-pop)]"
+      style={{ width: cssWidth, height: h }}
     >
       {!loaded && (
-        <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', color: '#888' }}>
+        <div className="absolute inset-0 grid place-items-center font-mono text-sm text-muted animate-pulse">
           {page}
         </div>
       )}
@@ -69,7 +89,7 @@ const PageImage: React.FC<{
         decoding="async"
         draggable={false}
         onLoad={() => setLoaded(true)}
-        style={{ width: '100%', height: '100%', display: loaded ? 'block' : 'none' }}
+        className={`w-full h-full ${loaded ? 'block' : 'hidden'}`}
       />
     </div>
   );
@@ -92,7 +112,6 @@ export default function ReaderWorkspace() {
   const [vw, setVw] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 800));
   const scroller = useRef<HTMLDivElement>(null);
   const searchToken = useRef(0);
-  const t = THEMES[theme];
 
   useEffect(() => {
     const onResize = () => setVw(window.innerWidth);
@@ -240,207 +259,261 @@ export default function ReaderWorkspace() {
     return mode === 'double' ? spreadFor(page, doc.pages) : [page];
   }, [doc, mode, page]);
 
-  const btn: React.CSSProperties = {
-    background: 'none',
-    border: `1px solid ${t.fg}33`,
-    color: t.fg,
-    borderRadius: 8,
-    padding: '6px 10px',
-    minHeight: 36,
-    cursor: 'pointer',
-  };
+  const ThemeIcon = theme === 'dark' ? Sun : Moon;
 
   // ---------- Home / Recents ----------
   if (!doc) {
+    const available = readerAvailable();
     return (
-      <div style={{ background: t.bg, color: t.fg, minHeight: '70vh', padding: 16, borderRadius: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <button
-              id="btn-reader-open-pdf"
-              style={{ ...btn, background: t.accent, color: '#000', fontWeight: 700, borderColor: t.accent }}
-              onClick={() => reader.pick()}
-              disabled={!readerAvailable()}
-            >
-              Open PDF
-            </button>
-            <button
-              style={btn}
-              onClick={() => setTheme((x) => (x === 'dark' ? 'light' : 'dark'))}
-            >
-              {theme === 'dark' ? 'Light' : 'Dark'}
-            </button>
+      <div className="space-y-6 min-h-[70vh]">
+        <section className="card p-5 sm:p-6">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div className="w-11 h-11 shrink-0 rounded-xl bg-primary-soft text-primary flex items-center justify-center">
+                <BookOpen className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="eyebrow">Phase 1 · Native reader</p>
+                <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight mt-0.5">PDF Reader</h1>
+                <p className="text-sm text-ink-2 leading-relaxed mt-1 max-w-2xl">
+                  Fast page rendering with resume, bookmarks, text search, print and share.
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+              <button
+                id="btn-reader-open-pdf"
+                className="btn btn-primary min-h-10"
+                onClick={() => reader.pick()}
+                disabled={!readerAvailable()}
+              >
+                <FolderOpen className="w-4 h-4" />
+                Open PDF
+              </button>
+              <button
+                className="btn btn-secondary min-h-10"
+                onClick={() => setTheme((x) => (x === 'dark' ? 'light' : 'dark'))}
+                title="Reading backdrop"
+              >
+                <ThemeIcon className="w-4 h-4" />
+                {theme === 'dark' ? 'Light' : 'Dark'}
+              </button>
+            </div>
           </div>
-          {!readerAvailable() && (
-            <p style={{ opacity: 0.75, fontSize: 13 }}>
-              The high-speed native PDF reader runs inside the Tamify Android app.
-            </p>
-          )}
-        </div>
+        </section>
 
         {error && (
-          <p role="alert" style={{ color: '#FF6B6B', marginBottom: 12 }}>
-            {error.status === 'NEEDS_PASSWORD'
-              ? `“${error.name}” is password-protected and cannot be opened here yet.`
-              : `“${error.name}” could not be read (corrupt or unsupported PDF).`}
-          </p>
+          <div role="alert" className="flex items-start gap-3 rounded-xl bg-danger-soft text-danger px-4 py-3 text-sm">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <p>
+              {error.status === 'NEEDS_PASSWORD'
+                ? `“${error.name}” is password-protected and cannot be opened here yet.`
+                : `“${error.name}” could not be read (corrupt or unsupported PDF).`}
+            </p>
+          </div>
         )}
 
-        <h3 style={{ fontWeight: 700, marginBottom: 8 }}>Recent Documents</h3>
-        {recents.length === 0 && <p style={{ opacity: 0.7, fontSize: 13 }}>No recent documents.</p>}
-        {recents.map((r) => (
-          <div
-            key={r.uri}
-            style={{
-              display: 'flex',
-              gap: 8,
-              alignItems: 'center',
-              padding: '8px 0',
-              borderBottom: `1px solid ${t.fg}22`,
-            }}
-          >
-            <button
-              style={{ ...btn, flex: 1, textAlign: 'left' }}
-              onClick={() => reader.openRecent(r.uri)}
-            >
-              {r.name}
-              <br />
-              <small style={{ opacity: 0.7 }}>
-                {r.pages} pages · resume p.{r.lastPage}
-              </small>
-            </button>
-            <button
-              aria-label={`Remove ${r.name}`}
-              style={btn}
-              onClick={() => {
-                reader.removeRecent(r.uri);
-                setRecents(reader.recents());
-              }}
-            >
-              ✕
-            </button>
-          </div>
-        ))}
+        {!available ? (
+          <section className="card p-8 sm:p-12 flex flex-col items-center text-center">
+            <div className="w-14 h-14 rounded-2xl bg-primary-soft text-primary flex items-center justify-center mb-4">
+              <Smartphone className="w-6 h-6" />
+            </div>
+            <h2 className="text-ink font-semibold text-base sm:text-lg">Needs the Tamify Android app</h2>
+            <p className="text-muted text-sm mt-2 max-w-md leading-relaxed">
+              The high-speed native PDF reader runs inside the Tamify Android app.
+            </p>
+            <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-3 w-full max-w-xl text-left">
+              {[
+                { icon: Bookmark, label: 'Bookmarks & resume' },
+                { icon: Search, label: 'Search the text layer' },
+                { icon: Columns2, label: 'Two-page & scroll' },
+              ].map(({ icon: Icon, label }) => (
+                <div key={label} className="card-inset px-3 py-2.5 flex items-center gap-2.5 text-xs text-ink-2">
+                  <Icon className="w-4 h-4 text-primary shrink-0" />
+                  {label}
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : (
+          <section className="card p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <h2 className="section-title">Recent Documents</h2>
+              {recents.length > 0 && <span className="chip-muted font-mono">{recents.length}</span>}
+            </div>
+            {recents.length === 0 && (
+              <div className="flex flex-col items-center text-center py-8">
+                <div className="w-14 h-14 rounded-2xl bg-primary-soft text-primary flex items-center justify-center mb-3">
+                  <FileText className="w-6 h-6" />
+                </div>
+                <p className="text-ink font-semibold">No recent documents.</p>
+                <p className="text-muted text-sm mt-1">Open a PDF to start reading.</p>
+              </div>
+            )}
+            <div className="space-y-2">
+              {recents.map((r) => (
+                <div key={r.uri} className="flex gap-2 items-center">
+                  <button
+                    className="flex-1 min-w-0 flex items-center gap-3 text-left card-inset px-3 py-2.5 min-h-12 hover:border-primary/40 hover:bg-primary-soft/40 transition-colors cursor-pointer"
+                    onClick={() => reader.openRecent(r.uri)}
+                  >
+                    <span className="w-9 h-9 shrink-0 rounded-lg bg-surface text-primary border border-line flex items-center justify-center">
+                      <FileText className="w-4 h-4" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-ink">{r.name}</span>
+                      <small className="block font-mono text-xs text-muted">
+                        {r.pages} pages · resume p.{r.lastPage}
+                      </small>
+                    </span>
+                  </button>
+                  <button
+                    aria-label={`Remove ${r.name}`}
+                    className="btn btn-ghost min-h-10 min-w-10 px-2"
+                    onClick={() => {
+                      reader.removeRecent(r.uri);
+                      setRecents(reader.recents());
+                    }}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
     );
   }
 
   // ---------- Active Reader ----------
+  const marked = bookmarks.includes(page);
   return (
-    <div
-      style={{
-        background: t.bg,
-        color: t.fg,
-        height: 'calc(100vh - 9.5rem)',
-        minHeight: 480,
-        display: 'flex',
-        flexDirection: 'column',
-        border: `1px solid ${t.fg}22`,
-        borderRadius: 8,
-        overflow: 'hidden',
-      }}
-    >
-      <div style={{ background: t.bar, display: 'flex', gap: 6, padding: 8, flexWrap: 'wrap', alignItems: 'center', borderBottom: `1px solid ${t.fg}22` }}>
+    <div className="card overflow-hidden flex flex-col h-[calc(100vh-9.5rem)] min-h-[480px]">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1 px-2 py-1.5 border-b border-line bg-surface/95 backdrop-blur">
         <button
-          style={btn}
+          className={tb()}
           onClick={() => {
             if (readerAvailable()) reader.close(doc.docId);
             setDoc(null);
           }}
           aria-label="Back to recent documents"
         >
-          ←
+          <ArrowLeft className="w-4 h-4" />
         </button>
-        <button style={btn} onClick={() => goTo(step(page, doc.pages, mode, -1), true)} aria-label="Previous page">
-          ‹
-        </button>
-        <input
-          aria-label="Page number"
-          inputMode="numeric"
-          value={pageDraft}
-          style={{ ...btn, width: 52, textAlign: 'center', cursor: 'text' }}
-          onChange={(e) => setPageDraft(e.target.value)}
-          onBlur={() => {
-            const parsed = Number(pageDraft);
-            if (Number.isFinite(parsed) && parsed >= 1) goTo(parsed);
-            else setPageDraft(String(page));
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+        <span className="hidden lg:block max-w-[14rem] truncate text-sm font-semibold text-ink px-1" title={doc.name}>
+          {doc.name}
+        </span>
+        <Divider />
+        <div className="flex items-center gap-1">
+          <button className={tb()} onClick={() => goTo(step(page, doc.pages, mode, -1), true)} aria-label="Previous page">
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <input
+            aria-label="Page number"
+            inputMode="numeric"
+            value={pageDraft}
+            className="input w-14 min-h-10 px-2 py-1.5 text-center font-mono"
+            onChange={(e) => setPageDraft(e.target.value)}
+            onBlur={() => {
               const parsed = Number(pageDraft);
               if (Number.isFinite(parsed) && parsed >= 1) goTo(parsed);
               else setPageDraft(String(page));
-            }
-          }}
-        />
-        <span style={{ fontSize: 13 }}>/ {doc.pages}</span>
-        <button style={btn} onClick={() => goTo(step(page, doc.pages, mode, 1), true)} aria-label="Next page">
-          ›
-        </button>
-        <button style={btn} onClick={() => setZoom((z) => clampZoom(z - ZOOM_STEP))} aria-label="Zoom out">
-          −
-        </button>
-        <span style={{ fontSize: 13 }}>{Math.round(zoom * 100)}%</span>
-        <button style={btn} onClick={() => setZoom((z) => clampZoom(z + ZOOM_STEP))} aria-label="Zoom in">
-          +
-        </button>
-        <select
-          aria-label="View mode"
-          style={{ ...btn, background: t.bar }}
-          value={mode}
-          onChange={(e) => setMode(e.target.value as ViewMode)}
-        >
-          <option value="continuous">Continuous</option>
-          <option value="single">Single</option>
-          <option value="double">Two-page</option>
-        </select>
-        <button style={btn} onClick={() => setPanel((p) => (p === 'thumbs' ? null : 'thumbs'))}>
-          Pages
-        </button>
-        <button style={btn} onClick={() => setPanel((p) => (p === 'search' ? null : 'search'))}>
-          Search
-        </button>
-        <button style={btn} onClick={() => setPanel((p) => (p === 'marks' ? null : 'marks'))}>
-          Marks
-        </button>
-        <button
-          style={{ ...btn, color: bookmarks.includes(page) ? t.accent : t.fg }}
-          onClick={toggleMark}
-          aria-pressed={bookmarks.includes(page)}
-          aria-label="Bookmark current page"
-        >
-          ★
-        </button>
-        <button style={btn} onClick={() => reader.print(doc.docId, doc.name)}>
-          Print
-        </button>
-        <button style={btn} onClick={() => reader.share(doc.docId, doc.name)}>
-          Share
-        </button>
-        <button style={btn} onClick={() => setTheme((x) => (x === 'dark' ? 'light' : 'dark'))}>
-          {theme === 'dark' ? 'Light' : 'Dark'}
-        </button>
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                const parsed = Number(pageDraft);
+                if (Number.isFinite(parsed) && parsed >= 1) goTo(parsed);
+                else setPageDraft(String(page));
+              }
+            }}
+          />
+          <span className="font-mono text-xs text-muted px-1">/ {doc.pages}</span>
+          <button className={tb()} onClick={() => goTo(step(page, doc.pages, mode, 1), true)} aria-label="Next page">
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+        <Divider />
+        <div className="flex items-center gap-1">
+          <button className={tb()} onClick={() => setZoom((z) => clampZoom(z - ZOOM_STEP))} aria-label="Zoom out">
+            <ZoomOut className="w-4 h-4" />
+          </button>
+          <span className="font-mono text-xs text-ink-2 w-11 text-center">{Math.round(zoom * 100)}%</span>
+          <button className={tb()} onClick={() => setZoom((z) => clampZoom(z + ZOOM_STEP))} aria-label="Zoom in">
+            <ZoomIn className="w-4 h-4" />
+          </button>
+          <select
+            aria-label="View mode"
+            className="input w-auto min-h-10 py-1.5 pl-2.5 pr-7 text-xs"
+            value={mode}
+            onChange={(e) => setMode(e.target.value as ViewMode)}
+          >
+            <option value="continuous">Continuous</option>
+            <option value="single">Single</option>
+            <option value="double">Two-page</option>
+          </select>
+        </div>
+        <Divider />
+        <div className="flex items-center gap-1">
+          <button className={tb(panel === 'thumbs')} onClick={() => setPanel((p) => (p === 'thumbs' ? null : 'thumbs'))}>
+            <LayoutGrid className="w-4 h-4" />
+            <span className="hidden md:inline">Pages</span>
+          </button>
+          <button className={tb(panel === 'search')} onClick={() => setPanel((p) => (p === 'search' ? null : 'search'))}>
+            <Search className="w-4 h-4" />
+            <span className="hidden md:inline">Search</span>
+          </button>
+          <button className={tb(panel === 'marks')} onClick={() => setPanel((p) => (p === 'marks' ? null : 'marks'))}>
+            <Bookmark className="w-4 h-4" />
+            <span className="hidden md:inline">Marks</span>
+          </button>
+          <button
+            className={`${tb()} ${marked ? 'text-warning dark:text-accent' : ''}`}
+            onClick={toggleMark}
+            aria-pressed={marked}
+            aria-label="Bookmark current page"
+          >
+            <Star className="w-4 h-4" fill={marked ? 'currentColor' : 'none'} />
+          </button>
+        </div>
+        <span className="flex-1" />
+        <div className="flex items-center gap-1">
+          <button className={tb()} onClick={() => reader.print(doc.docId, doc.name)}>
+            <Printer className="w-4 h-4" />
+            <span className="hidden md:inline">Print</span>
+          </button>
+          <button className={tb()} onClick={() => reader.share(doc.docId, doc.name)}>
+            <Share2 className="w-4 h-4" />
+            <span className="hidden md:inline">Share</span>
+          </button>
+          <button className={tb()} onClick={() => setTheme((x) => (x === 'dark' ? 'light' : 'dark'))} title="Reading backdrop">
+            <ThemeIcon className="w-4 h-4" />
+            <span className="hidden md:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+          </button>
+        </div>
       </div>
 
-      <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+      <div className="flex-1 flex min-h-0">
         {panel && (
-          <aside style={{ width: 200, background: t.bar, overflowY: 'auto', padding: 8, borderRight: `1px solid ${t.fg}22` }}>
+          <aside className="w-44 sm:w-52 shrink-0 overflow-y-auto p-2 border-r border-line bg-surface space-y-2">
             {panel === 'thumbs' &&
               Array.from({ length: doc.pages }, (_, i) => i + 1).map((p) => (
                 <button
                   key={p}
                   onClick={() => goTo(p)}
-                  style={{
-                    ...btn,
-                    display: 'block',
-                    width: '100%',
-                    marginBottom: 6,
-                    padding: 4,
-                    borderColor: p === page ? t.accent : undefined,
-                  }}
+                  className={`block w-full rounded-xl border-2 p-1.5 transition-colors cursor-pointer ${
+                    p === page ? 'border-primary bg-primary-soft' : 'border-transparent hover:bg-ink/5'
+                  }`}
                 >
-                  <img loading="lazy" src={pageUrl(doc.docId, p, 128)} alt={`Page ${p}`} style={{ width: '100%', background: '#fff' }} />
-                  <small>{p}</small>
+                  <img
+                    loading="lazy"
+                    src={pageUrl(doc.docId, p, 128)}
+                    alt={`Page ${p}`}
+                    className="w-full bg-white rounded-md ring-1 ring-ink/10"
+                  />
+                  <small className={`block mt-1 font-mono text-xs ${p === page ? 'text-primary font-semibold' : 'text-muted'}`}>
+                    {p}
+                  </small>
                 </button>
               ))}
             {panel === 'search' && (
@@ -450,42 +523,55 @@ export default function ReaderWorkspace() {
                     e.preventDefault();
                     void runSearch();
                   }}
+                  className="relative"
                 >
+                  <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     aria-label="Search text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    style={{ ...btn, width: '100%', cursor: 'text' }}
+                    className="input pl-9 min-h-10"
                     placeholder="Search…"
                   />
                 </form>
-                {searching && <p style={{ fontSize: 13, marginTop: 8 }}>Searching…</p>}
-                {!searching && query && hits.length === 0 && (
-                  <p style={{ opacity: 0.7, fontSize: 13, marginTop: 8 }}>
-                    No matches. Scanned pages have no text layer.
+                {searching && (
+                  <p className="flex items-center gap-2 text-xs text-muted px-1">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" /> Searching…
                   </p>
+                )}
+                {!searching && query && hits.length === 0 && (
+                  <p className="text-xs text-muted px-1 leading-relaxed">No matches. Scanned pages have no text layer.</p>
                 )}
                 {hits.map((h, i) => (
                   <button
                     key={i}
-                    style={{ ...btn, display: 'block', width: '100%', textAlign: 'left', marginTop: 6 }}
+                    className="block w-full text-left rounded-lg px-2.5 py-2 hover:bg-ink/5 transition-colors cursor-pointer"
                     onClick={() => goTo(h.page)}
                   >
-                    <b>p.{h.page}</b> <small>{h.snippet}</small>
+                    <b className="chip-primary font-mono">p.{h.page}</b>{' '}
+                    <small className="text-xs text-ink-2 leading-relaxed">{h.snippet}</small>
                   </button>
                 ))}
               </>
             )}
             {panel === 'marks' &&
               (bookmarks.length === 0 ? (
-                <p style={{ opacity: 0.7, fontSize: 13 }}>No bookmarks. Tap ★ on a page.</p>
+                <div className="flex flex-col items-center text-center py-6 px-2">
+                  <div className="w-10 h-10 rounded-xl bg-primary-soft text-primary flex items-center justify-center mb-2">
+                    <Bookmark className="w-4 h-4" />
+                  </div>
+                  <p className="text-xs text-muted">No bookmarks. Tap ★ on a page.</p>
+                </div>
               ) : (
                 bookmarks.map((p) => (
                   <button
                     key={p}
-                    style={{ ...btn, display: 'block', width: '100%', marginBottom: 6 }}
+                    className={`flex items-center gap-2 w-full min-h-10 rounded-lg px-2.5 text-sm transition-colors cursor-pointer ${
+                      p === page ? 'bg-primary-soft text-primary font-semibold' : 'text-ink-2 hover:bg-ink/5'
+                    }`}
                     onClick={() => goTo(p)}
                   >
+                    <Star className="w-3.5 h-3.5 text-warning dark:text-accent" fill="currentColor" />
                     Page {p}
                   </button>
                 ))
@@ -495,16 +581,9 @@ export default function ReaderWorkspace() {
 
         <div
           ref={scroller}
-          style={{
-            flex: 1,
-            overflow: 'auto',
-            display: 'flex',
-            flexDirection: mode === 'double' ? 'row' : 'column',
-            alignItems: mode === 'double' ? 'flex-start' : 'center',
-            justifyContent: mode === 'double' ? 'center' : undefined,
-            gap: 12,
-            padding: 8,
-          }}
+          className={`flex-1 overflow-auto flex gap-4 p-3 sm:p-6 ${
+            theme === 'dark' ? 'dark bg-bg' : 'bg-surface-2'
+          } ${mode === 'double' ? 'flex-row items-start justify-center' : 'flex-col items-center'}`}
         >
           {visiblePages.map((p) => (
             <PageImage key={`${p}-${cssWidth}`} doc={doc} page={p} cssWidth={cssWidth} />

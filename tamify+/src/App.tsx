@@ -23,6 +23,7 @@ import { installEarlyReaderDispatcher } from './reader/readerBridge';
 
 const ReaderWorkspace = React.lazy(() => import('./reader/ReaderWorkspace'));
 const OrganizerWorkspace = React.lazy(() => import('./organizer/OrganizerWorkspace'));
+const SearchableWorkspace = React.lazy(() => import('./searchable/SearchableWorkspace'));
 
 export default function App() {
   const [currentResult, setCurrentResult] = useState<OCRProcessResult | null>(null);
@@ -255,7 +256,7 @@ export default function App() {
   const completedCount = batchQueue.filter((i) => i.status === 'COMPLETED').length;
 
   return (
-    <div className="min-h-screen bg-[#0A0B0E] text-[#D1D5DB] flex flex-col font-sans selection:bg-[#FFB800] selection:text-black">
+    <div className="min-h-screen bg-bg text-ink-2 flex flex-col font-sans overflow-x-clip">
       {/* Header with 4 Core Workflows */}
       <Header
         currentResult={currentResult}
@@ -274,13 +275,11 @@ export default function App() {
       />
 
       {/* Main Workspace */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8">
+      <main className="flex-1 max-w-7xl w-full min-w-0 mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8">
         {activeTab === 'reader' ? (
           <Suspense
             fallback={
-              <div className="p-8 text-center text-sm font-mono text-gray-400">
-                Loading PDF Reader...
-              </div>
+              <WorkspaceLoading label="PDF Reader" />
             }
           >
             <ReaderWorkspace />
@@ -288,12 +287,18 @@ export default function App() {
         ) : activeTab === 'organizer' ? (
           <Suspense
             fallback={
-              <div className="p-8 text-center text-sm font-mono text-gray-400">
-                Loading PDF Organizer...
-              </div>
+              <WorkspaceLoading label="PDF Organizer" />
             }
           >
             <OrganizerWorkspace />
+          </Suspense>
+        ) : activeTab === 'searchable' ? (
+          <Suspense
+            fallback={
+              <WorkspaceLoading label="Searchable PDF" />
+            }
+          >
+            <SearchableWorkspace />
           </Suspense>
         ) : activeTab === 'batch' ? (
           <BatchProcessingQueue
@@ -331,18 +336,16 @@ export default function App() {
       </main>
 
       {/* Minimal Footer */}
-      <footer className="bg-[#0A0B0E] border-t border-white/10 py-5 text-xs text-gray-400">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-white uppercase">Tamify</span>
-            <span>•</span>
-            <span className="text-gray-400 font-mono text-[11px]">
-              Tamil Document OCR & TAU-Marutham Unicode DOCX
-            </span>
-          </div>
-          <div className="text-[11px] font-mono text-gray-400">
-            Font: <span className="text-[#00FF66] font-bold">TAU-Marutham (மருதம்)</span>
-          </div>
+      <footer className="border-t border-line py-4 text-xs text-muted">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 flex flex-wrap items-center justify-center sm:justify-between gap-x-4 gap-y-1 text-center">
+          <p>
+            <span className="font-semibold text-ink-2">Tamify</span>
+            <span className="mx-1.5">·</span>
+            <span>Tamil Document OCR &amp; TAU-Marutham Unicode DOCX</span>
+          </p>
+          <p>
+            Font: <span className="tamil font-medium text-ink-2">TAU-Marutham (மருதம்)</span>
+          </p>
         </div>
       </footer>
 
@@ -370,6 +373,18 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         onSaved={refreshKeyStatus}
       />
+    </div>
+  );
+}
+
+function WorkspaceLoading({ label }: { label: string }) {
+  return (
+    <div className="card p-10 flex flex-col items-center justify-center gap-3 text-center" role="status">
+      <div className="w-12 h-12 rounded-2xl bg-primary-soft flex items-center justify-center">
+        <span className="w-5 h-5 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
+      </div>
+      <p className="text-sm font-semibold text-ink">Loading {label}…</p>
+      <p className="tamil text-xs text-muted">ஏற்றுகிறது…</p>
     </div>
   );
 }

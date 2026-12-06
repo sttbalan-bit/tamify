@@ -10,6 +10,32 @@ import {
 } from './organizerBridge';
 import { pageUrl } from '../reader/readerBridge';
 import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  CheckSquare,
+  Combine,
+  Copy,
+  Crop,
+  FileOutput,
+  FilePlus2,
+  Files,
+  FolderOpen,
+  Layers,
+  Loader2,
+  RotateCcw,
+  RotateCw,
+  Save,
+  Scissors,
+  Smartphone,
+  Square,
+  Trash2,
+  Undo2,
+  Redo2,
+  X,
+} from 'lucide-react';
+import {
   History,
   canDelete,
   dropOrder,
@@ -25,25 +51,6 @@ interface Entry {
   doc: DocInfo;
   label: string;
 }
-
-const C = {
-  bg: '#0A0B0E',
-  bar: '#0F1115',
-  fg: '#E6E6E6',
-  accent: '#FFB800',
-  ok: '#00FF66',
-  bad: '#FF6B6B',
-};
-
-const btn: React.CSSProperties = {
-  background: 'none',
-  border: `1px solid ${C.fg}33`,
-  color: C.fg,
-  borderRadius: 8,
-  padding: '6px 10px',
-  minHeight: 36,
-  cursor: 'pointer',
-};
 
 const stripPdf = (n: string) => n.replace(/\.pdf$/i, '');
 
@@ -237,37 +244,100 @@ export default function OrganizerWorkspace() {
     reorderBy(dropOrder(total, sel, before), 'Reorder');
   };
 
+  const header = (
+    <section className="card p-5 sm:p-6">
+      <div className="flex items-start gap-3.5 min-w-0">
+        <div className="w-11 h-11 shrink-0 rounded-xl bg-primary-soft text-primary flex items-center justify-center">
+          <Layers className="w-5 h-5" />
+        </div>
+        <div className="min-w-0">
+          <p className="eyebrow">Phase 2 · Page organizer</p>
+          <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight mt-0.5">PDF Organizer</h1>
+          <p className="text-sm text-ink-2 leading-relaxed mt-1 max-w-2xl">
+            Merge, reorder, rotate, duplicate, crop, split and extract pages — then save a new PDF.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+
+  const banner = (kind: 'busy' | 'ok' | 'err', text: string) => {
+    const tone =
+      kind === 'busy' ? 'bg-info-soft text-info' : kind === 'err' ? 'bg-danger-soft text-danger' : 'bg-success-soft text-success';
+    const Icon = kind === 'busy' ? Loader2 : kind === 'err' ? AlertTriangle : CheckCircle2;
+    return (
+      <span className={`flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-sm ${tone}`}>
+        <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${kind === 'busy' ? 'animate-spin' : ''}`} />
+        <span className="min-w-0 break-words">{text}</span>
+      </span>
+    );
+  };
+
   if (!organizerAvailable()) {
     return (
-      <div style={{ background: C.bg, color: C.fg, minHeight: '70vh', padding: 16, borderRadius: 8 }}>
-        The PDF Organizer needs the Tamify Android app (native PDFBox engine).
+      <div className="space-y-6 min-h-[70vh]">
+        {header}
+        <section className="card p-8 sm:p-12 flex flex-col items-center text-center">
+          <div className="w-14 h-14 rounded-2xl bg-primary-soft text-primary flex items-center justify-center mb-4">
+            <Smartphone className="w-6 h-6" />
+          </div>
+          <h2 className="text-ink font-semibold text-base sm:text-lg">Needs the Tamify Android app</h2>
+          <p className="text-muted text-sm mt-2 max-w-md leading-relaxed">
+            The PDF Organizer needs the Tamify Android app (native PDFBox engine).
+          </p>
+          <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-2xl text-left">
+            {[
+              { icon: Combine, label: 'Merge PDFs' },
+              { icon: RotateCw, label: 'Rotate & reorder' },
+              { icon: Scissors, label: 'Split & extract' },
+              { icon: Crop, label: 'Crop margins' },
+            ].map(({ icon: Icon, label }) => (
+              <div key={label} className="card-inset px-3 py-2.5 flex items-center gap-2.5 text-xs text-ink-2">
+                <Icon className="w-4 h-4 text-primary shrink-0" />
+                {label}
+              </div>
+            ))}
+          </div>
+        </section>
       </div>
     );
   }
 
   if (!cur) {
     return (
-      <div style={{ background: C.bg, color: C.fg, minHeight: '70vh', padding: 16, borderRadius: 8 }}>
-        <p style={{ marginBottom: 12 }}>
-          Open one PDF to organize its pages, or pick multiple PDFs to merge them in selection order.
-        </p>
-        <button
-          id="btn-organizer-open-pdfs"
-          style={{ ...btn, background: C.accent, color: '#000', fontWeight: 700, borderColor: C.accent }}
-          disabled={busy}
-          onClick={() => {
-            intent.current = 'open';
-            pickPdfs();
-          }}
-        >
-          Open PDFs
-        </button>
-        {busy && <p style={{ marginTop: 10 }}>Working…</p>}
-        {msg && (
-          <p role="alert" style={{ marginTop: 10, color: msg.kind === 'err' ? C.bad : C.ok }}>
-            {msg.text}
+      <div className="space-y-6 min-h-[70vh]">
+        {header}
+        <section className="card p-8 sm:p-12 flex flex-col items-center text-center">
+          <div className="w-14 h-14 rounded-2xl bg-primary-soft text-primary flex items-center justify-center mb-4">
+            <Files className="w-6 h-6" />
+          </div>
+          <h2 className="text-ink font-semibold text-base sm:text-lg">Open or merge PDFs</h2>
+          <p className="text-muted text-sm mt-2 mb-6 max-w-md leading-relaxed">
+            Open one PDF to organize its pages, or pick multiple PDFs to merge them in selection order.
           </p>
-        )}
+          <button
+            id="btn-organizer-open-pdfs"
+            className="btn btn-primary min-h-10"
+            disabled={busy}
+            onClick={() => {
+              intent.current = 'open';
+              pickPdfs();
+            }}
+          >
+            <FolderOpen className="w-4 h-4" />
+            Open PDFs
+          </button>
+          {(busy || msg) && (
+            <div className="mt-5 w-full max-w-md text-left">
+              {busy && banner('busy', 'Working…')}
+              {msg && (
+                <p role="alert" className={busy ? 'mt-2' : ''}>
+                  {banner(msg.kind, msg.text)}
+                </p>
+              )}
+            </div>
+          )}
+        </section>
       </div>
     );
   }
@@ -275,245 +345,264 @@ export default function OrganizerWorkspace() {
   const h = hist.current!;
   const sub = sel.size ? `${sel.size} selected` : 'none selected = all pages';
   const dis = busy;
+  const sbtn = 'btn btn-ghost btn-sm min-h-10';
+  const ibtn = 'btn btn-ghost btn-sm min-h-10 min-w-10 px-2';
+  const group = 'flex flex-wrap items-center gap-1 rounded-xl bg-surface-2 border border-line p-1';
+  const smallInput = 'input min-h-10 py-1.5 text-xs';
 
   return (
-    <div
-      style={{
-        background: C.bg,
-        color: C.fg,
-        height: 'calc(100vh - 9.5rem)',
-        minHeight: 480,
-        display: 'flex',
-        flexDirection: 'column',
-        border: `1px solid ${C.fg}22`,
-        borderRadius: 8,
-        overflow: 'hidden',
-      }}
-    >
-      <div style={{ background: C.bar, padding: 8, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-        <button
-          style={btn}
-          disabled={dis}
-          onClick={() => {
-            freeAll();
-            setSel(new Set());
-            setMsg(null);
-            rerender();
-          }}
-        >
-          Close
-        </button>
-        <button style={btn} disabled={dis || !h.canUndo} onClick={undo}>
-          Undo
-        </button>
-        <button style={btn} disabled={dis || !h.canRedo} onClick={redo}>
-          Redo
-        </button>
-        <span style={{ opacity: 0.75, fontSize: 13 }}>
-          {total} pages · {sub}
-        </span>
-        <span style={{ flexBasis: '100%' }} />
-        <button
-          style={btn}
-          disabled={dis}
-          onClick={() => setSel(new Set(Array.from({ length: total }, (_, i) => i + 1)))}
-        >
-          All
-        </button>
-        <button style={btn} disabled={dis || !sel.size} onClick={() => setSel(new Set())}>
-          None
-        </button>
-        <button
-          style={btn}
-          disabled={dis}
-          onClick={() => run('Rotate left', () => eng().rotate(id(), target(), 270), sortedSel(sel))}
-          aria-label="Rotate left"
-        >
-          ⟲
-        </button>
-        <button
-          style={btn}
-          disabled={dis}
-          onClick={() => run('Rotate right', () => eng().rotate(id(), target(), 90), sortedSel(sel))}
-          aria-label="Rotate right"
-        >
-          ⟳
-        </button>
-        <button
-          style={btn}
-          disabled={dis || !sel.size}
-          onClick={() => reorderBy(moveOrder(total, sel, -1), 'Move earlier')}
-          aria-label="Move page earlier"
-        >
-          ←
-        </button>
-        <button
-          style={btn}
-          disabled={dis || !sel.size}
-          onClick={() => reorderBy(moveOrder(total, sel, 1), 'Move later')}
-          aria-label="Move page later"
-        >
-          →
-        </button>
-        <button
-          style={btn}
-          disabled={dis || !sel.size}
-          onClick={() => {
-            const d = duplicateOrder(total, sel);
-            void run('Duplicate', () => eng().assemble(id(), d.order), d.copies);
-          }}
-        >
-          Duplicate
-        </button>
-        <button
-          style={btn}
-          disabled={dis}
-          onClick={() => {
-            const after = sel.size ? Math.max(...sel) : total;
-            void run('Insert blank', () => eng().insertBlank(id(), after, 1), [after + 1]);
-          }}
-        >
-          + Blank
-        </button>
-        <button
-          style={{ ...btn, color: C.bad }}
-          disabled={dis || !canDelete(sel, total)}
-          onClick={() => run('Delete', () => eng().deletePages(id(), sortedSel(sel)))}
-        >
-          Delete
-        </button>
-        <button style={btn} disabled={dis || !sel.size} onClick={() => void doExtract()}>
-          Extract…
-        </button>
-        <button
-          style={btn}
-          disabled={dis}
-          onClick={() => {
-            intent.current = 'append';
-            pickPdfs();
-          }}
-        >
-          Append PDF
-        </button>
-      </div>
+    <div className="card overflow-hidden flex flex-col h-[calc(100vh-9.5rem)] min-h-[480px]">
+      <div className="border-b border-line bg-surface px-2 sm:px-3 py-2 space-y-2">
+        {/* Row 1 — document + history */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0 mr-auto">
+            <span className="w-9 h-9 shrink-0 rounded-lg bg-primary-soft text-primary flex items-center justify-center">
+              <Layers className="w-4 h-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-bold text-ink leading-tight">PDF Organizer</span>
+              <span className="block font-mono text-[11px] text-muted truncate">
+                {total} pages · {sub}
+              </span>
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            <button className={ibtn} disabled={dis || !h.canUndo} onClick={undo} title="Undo" aria-label="Undo">
+              <Undo2 className="w-4 h-4" />
+              <span className="hidden sm:inline">Undo</span>
+            </button>
+            <button className={ibtn} disabled={dis || !h.canRedo} onClick={redo} title="Redo" aria-label="Redo">
+              <Redo2 className="w-4 h-4" />
+              <span className="hidden sm:inline">Redo</span>
+            </button>
+            <button
+              className={ibtn}
+              disabled={dis}
+              title="Close"
+              onClick={() => {
+                freeAll();
+                setSel(new Set());
+                setMsg(null);
+                rerender();
+              }}
+            >
+              <X className="w-4 h-4" />
+              <span className="hidden sm:inline">Close</span>
+            </button>
+          </div>
+        </div>
 
-      <div
-        style={{
-          background: C.bar,
-          padding: '0 8px 8px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 6,
-          alignItems: 'center',
-          borderBottom: `1px solid ${C.fg}22`,
-        }}
-      >
-        <input
-          aria-label="Split ranges"
-          placeholder="Split: 1-3, 5, 7-9"
-          value={splitText}
-          onChange={(x) => setSplitText(x.target.value)}
-          style={{ ...btn, width: 150, cursor: 'text' }}
-        />
-        <button style={btn} disabled={dis || !splitText.trim()} onClick={() => void doSplit()}>
-          Split
-        </button>
-        {(['left', 'top', 'right', 'bottom'] as const).map((k) => (
-          <input
-            key={k}
-            aria-label={`Crop ${k} (pt)`}
-            title={`Crop ${k} (pt)`}
-            inputMode="decimal"
-            placeholder={k[0].toUpperCase()}
-            value={crop[k] || ''}
-            style={{ ...btn, width: 44, textAlign: 'center', cursor: 'text' }}
-            onChange={(x) => setCrop((c) => ({ ...c, [k]: Math.max(0, Number(x.target.value) || 0) }))}
-          />
-        ))}
-        <button
-          style={btn}
-          disabled={dis || !Object.values(crop).some(Boolean)}
-          onClick={() => run('Crop', () => eng().crop(id(), target(), crop), sortedSel(sel))}
-        >
-          Crop
-        </button>
-        <span style={{ flex: 1 }} />
-        <input
-          aria-label="Output file name"
-          value={outName}
-          onChange={(x) => setOutName(x.target.value)}
-          style={{ ...btn, width: 150, cursor: 'text' }}
-        />
-        <button
-          style={{ ...btn, background: C.accent, color: '#000', fontWeight: 700, borderColor: C.accent }}
-          disabled={dis}
-          onClick={() => void doExport()}
-        >
-          Save
-        </button>
+        {/* Row 2 — selection + page operations */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className={group}>
+            <button
+              className={sbtn}
+              disabled={dis}
+              onClick={() => setSel(new Set(Array.from({ length: total }, (_, i) => i + 1)))}
+            >
+              <CheckSquare className="w-4 h-4" />
+              All
+            </button>
+            <button className={sbtn} disabled={dis || !sel.size} onClick={() => setSel(new Set())}>
+              <Square className="w-4 h-4" />
+              None
+            </button>
+          </div>
+          <div className={group}>
+            <button
+              className={ibtn}
+              disabled={dis}
+              onClick={() => run('Rotate left', () => eng().rotate(id(), target(), 270), sortedSel(sel))}
+              aria-label="Rotate left"
+              title="Rotate left"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
+            <button
+              className={ibtn}
+              disabled={dis}
+              onClick={() => run('Rotate right', () => eng().rotate(id(), target(), 90), sortedSel(sel))}
+              aria-label="Rotate right"
+              title="Rotate right"
+            >
+              <RotateCw className="w-4 h-4" />
+            </button>
+            <button
+              className={ibtn}
+              disabled={dis || !sel.size}
+              onClick={() => reorderBy(moveOrder(total, sel, -1), 'Move earlier')}
+              aria-label="Move page earlier"
+              title="Move earlier"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <button
+              className={ibtn}
+              disabled={dis || !sel.size}
+              onClick={() => reorderBy(moveOrder(total, sel, 1), 'Move later')}
+              aria-label="Move page later"
+              title="Move later"
+            >
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+          <div className={group}>
+            <button
+              className={sbtn}
+              disabled={dis || !sel.size}
+              onClick={() => {
+                const d = duplicateOrder(total, sel);
+                void run('Duplicate', () => eng().assemble(id(), d.order), d.copies);
+              }}
+            >
+              <Copy className="w-4 h-4" />
+              Duplicate
+            </button>
+            <button
+              className={sbtn}
+              disabled={dis}
+              onClick={() => {
+                const after = sel.size ? Math.max(...sel) : total;
+                void run('Insert blank', () => eng().insertBlank(id(), after, 1), [after + 1]);
+              }}
+            >
+              <FilePlus2 className="w-4 h-4" />
+              Blank
+            </button>
+            <button className={sbtn} disabled={dis || !sel.size} onClick={() => void doExtract()}>
+              <FileOutput className="w-4 h-4" />
+              Extract…
+            </button>
+            <button
+              className={sbtn}
+              disabled={dis}
+              onClick={() => {
+                intent.current = 'append';
+                pickPdfs();
+              }}
+            >
+              <Combine className="w-4 h-4" />
+              Append PDF
+            </button>
+            <button
+              className="btn btn-danger btn-sm min-h-10"
+              disabled={dis || !canDelete(sel, total)}
+              onClick={() => run('Delete', () => eng().deletePages(id(), sortedSel(sel)))}
+            >
+              <Trash2 className="w-4 h-4" />
+              Delete
+            </button>
+          </div>
+        </div>
+
+        {/* Row 3 — split, crop, export */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className={group}>
+            <input
+              aria-label="Split ranges"
+              placeholder="Split: 1-3, 5, 7-9"
+              value={splitText}
+              onChange={(x) => setSplitText(x.target.value)}
+              className={`${smallInput} w-36 font-mono`}
+            />
+            <button className={sbtn} disabled={dis || !splitText.trim()} onClick={() => void doSplit()}>
+              <Scissors className="w-4 h-4" />
+              Split
+            </button>
+          </div>
+          <div className={group}>
+            {(['left', 'top', 'right', 'bottom'] as const).map((k) => (
+              <input
+                key={k}
+                aria-label={`Crop ${k} (pt)`}
+                title={`Crop ${k} (pt)`}
+                inputMode="decimal"
+                placeholder={k[0].toUpperCase()}
+                value={crop[k] || ''}
+                className={`${smallInput} w-11 px-1 text-center font-mono`}
+                onChange={(x) => setCrop((c) => ({ ...c, [k]: Math.max(0, Number(x.target.value) || 0) }))}
+              />
+            ))}
+            <button
+              className={sbtn}
+              disabled={dis || !Object.values(crop).some(Boolean)}
+              onClick={() => run('Crop', () => eng().crop(id(), target(), crop), sortedSel(sel))}
+            >
+              <Crop className="w-4 h-4" />
+              Crop
+            </button>
+          </div>
+          <span className="hidden lg:block flex-1" />
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <input
+              aria-label="Output file name"
+              value={outName}
+              onChange={(x) => setOutName(x.target.value)}
+              className={`${smallInput} flex-1 sm:w-48 font-mono`}
+            />
+            <button className="btn btn-primary min-h-10 shrink-0" disabled={dis} onClick={() => void doExport()}>
+              <Save className="w-4 h-4" />
+              Save
+            </button>
+          </div>
+        </div>
       </div>
 
       {(busy || msg) && (
-        <div role="status" style={{ padding: '6px 12px', color: busy ? C.fg : msg!.kind === 'err' ? C.bad : C.ok }}>
-          {busy ? 'Working…' : msg!.text}
+        <div role="status" className="px-2 sm:px-3 pt-2 bg-surface-2">
+          {busy ? banner('busy', 'Working…') : banner(msg!.kind, msg!.text)}
         </div>
       )}
 
-      <div
-        style={{
-          flex: 1,
-          overflow: 'auto',
-          padding: 8,
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))',
-          gap: 10,
-          alignContent: 'start',
-        }}
-      >
-        {Array.from({ length: total }, (_, i) => i + 1).map((p) => (
-          <button
-            key={`${cur.docId}-${p}`}
-            draggable={!dis}
-            aria-pressed={sel.has(p)}
-            aria-label={`Page ${p}`}
-            onClick={() => toggle(p)}
-            onDragStart={(ev) => {
-              ev.dataTransfer.effectAllowed = 'move';
-              if (!sel.has(p)) setSel(new Set([p]));
-            }}
-            onDragOver={(ev) => {
-              ev.preventDefault();
-              setDragOver(p);
-            }}
-            onDragLeave={() => setDragOver(null)}
-            onDrop={(ev) => {
-              ev.preventDefault();
-              onDrop(p);
-            }}
-            style={{
-              ...btn,
-              padding: 4,
-              background: sel.has(p) ? `${C.accent}22` : 'none',
-              borderColor: sel.has(p) ? C.accent : dragOver === p ? C.ok : `${C.fg}33`,
-              borderStyle: dragOver === p ? 'dashed' : 'solid',
-              borderWidth: 2,
-            }}
-          >
-            <img
-              src={pageUrl(cur.docId, p, 192)}
-              alt=""
-              loading="lazy"
-              draggable={false}
-              style={{
-                width: '100%',
-                aspectRatio: `${cur.sizes[p - 1]?.[0] ?? 595} / ${cur.sizes[p - 1]?.[1] ?? 842}`,
-                background: '#fff',
-                objectFit: 'contain',
+      <div className="flex-1 overflow-auto p-3 sm:p-4 grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-3 content-start bg-surface-2">
+        {Array.from({ length: total }, (_, i) => i + 1).map((p) => {
+          const on = sel.has(p);
+          const over = dragOver === p;
+          return (
+            <button
+              key={`${cur.docId}-${p}`}
+              draggable={!dis}
+              aria-pressed={on}
+              aria-label={`Page ${p}`}
+              onClick={() => toggle(p)}
+              onDragStart={(ev) => {
+                ev.dataTransfer.effectAllowed = 'move';
+                if (!sel.has(p)) setSel(new Set([p]));
               }}
-            />
-            <small>{p}</small>
-          </button>
-        ))}
+              onDragOver={(ev) => {
+                ev.preventDefault();
+                setDragOver(p);
+              }}
+              onDragLeave={() => setDragOver(null)}
+              onDrop={(ev) => {
+                ev.preventDefault();
+                onDrop(p);
+              }}
+              className={`relative flex flex-col items-center gap-1.5 rounded-xl border-2 p-1.5 cursor-pointer transition-all duration-150 ${
+                over
+                  ? 'border-dashed border-primary bg-primary-soft'
+                  : on
+                    ? 'border-primary ring-2 ring-primary bg-primary-soft'
+                    : 'border-line bg-surface hover:border-primary/40 hover:shadow-[var(--shadow-card)]'
+              }`}
+            >
+              {on && (
+                <CheckCircle2 className="absolute top-2.5 right-2.5 z-[1] w-5 h-5 text-on-primary fill-[var(--primary)]" />
+              )}
+              <img
+                src={pageUrl(cur.docId, p, 192)}
+                alt=""
+                loading="lazy"
+                draggable={false}
+                className="w-full bg-white object-contain rounded-md ring-1 ring-ink/10"
+                style={{
+                  aspectRatio: `${cur.sizes[p - 1]?.[0] ?? 595} / ${cur.sizes[p - 1]?.[1] ?? 842}`,
+                }}
+              />
+              <small className={`font-mono text-xs ${on ? 'text-primary font-semibold' : 'text-muted'}`}>{p}</small>
+            </button>
+          );
+        })}
         <div
           aria-label="Move to end"
           onDragOver={(ev) => {
@@ -525,14 +614,11 @@ export default function OrganizerWorkspace() {
             ev.preventDefault();
             onDrop(total + 1);
           }}
-          style={{
-            ...btn,
-            display: 'grid',
-            placeItems: 'center',
-            opacity: dragOver === total + 1 ? 1 : 0.3,
-            minHeight: 120,
-            border: `2px dashed ${C.fg}55`,
-          }}
+          className={`grid place-items-center min-h-[120px] rounded-xl border-2 border-dashed text-xs transition-all duration-150 ${
+            dragOver === total + 1
+              ? 'border-primary bg-primary-soft text-primary'
+              : 'border-line-strong text-muted opacity-60'
+          }`}
         >
           end
         </div>

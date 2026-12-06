@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   MailCheck,
   UploadCloud,
@@ -12,13 +12,18 @@ import {
   AlertCircle,
   Share2,
   KeyRound,
-  RefreshCw
+  RefreshCw,
+  ShieldCheck,
+  FileUp,
+  X,
+  Eye,
+  PencilLine,
+  Loader2
 } from 'lucide-react';
 import { OCRProcessResult, EncodingType } from '../types';
 import {
   extractLetterBrief,
   generateReturnLetterDraft,
-  generateReturnLetterDocxBlob,
   ExtractedLetterBrief,
   ReplyStance,
   ReplyLanguage,
@@ -33,6 +38,15 @@ import {
 } from '../lib/androidBridge';
 import { SAMPLE_DOCUMENTS } from '../lib/sampleDocuments';
 import { SavedFileBanner } from './SavedFileBanner';
+import { SaveAsMenu } from './SaveAsMenu';
+import { exportReplyLetter, fullLetterText, templatePages, type LetterFormat } from '../lib/letterExport';
+import { fillModelLetter, readModelLetterFile, type ModelLetter } from '../lib/modelLetter';
+import { buildModelTemplate } from '../lib/modelTemplate';
+import { buildReplyParagraphs } from '../lib/replyLetterGenerator';
+import { IncomingLetterView, LayoutLetterView, WordPageView } from './LetterPreviews';
+import { DictationField, type DictationFieldHandle } from './DictationField';
+import { PhraseBank } from './PhraseBank';
+import { TAU_FONTS, TVA_FONTS_URL, type TamilWordFont } from '../lib/tamilFonts';
 
 interface ReplyLetterWorkspaceProps {
   sourceResult: OCRProcessResult | null;
@@ -58,6 +72,16 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const draftPanelRef = useRef<HTMLDivElement>(null);
+  const modelInputRef = useRef<HTMLInputElement>(null);
+
+  // Department model reply letter: memory only, never uploaded / stored, dropped once the reply is created.
+  const [modelLetter, setModelLetter] = useState<ModelLetter | null>(null);
+  const replyEditorRef = useRef<DictationFieldHandle>(null);
+  const [wordFont, setWordFont] = useState<TamilWordFont>('TAU-Marutham');
+  const [modelBusy, setModelBusy] = useState(false);
+  const [modelError, setModelError] = useState<string | null>(null);
+  const [modelUsedNote, setModelUsedNote] = useState<string | null>(null);
+  const [replyView, setReplyView] = useState<'word' | 'edit'>('word');
 
   const [brief, setBrief] = useState<ExtractedLetterBrief>({
     originalSender: 'அனுப்புநர் / Applicant',
@@ -78,7 +102,8 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
   const [isGenerating, setIsGenerating] = useState(false);
   const [draft, setDraft] = useState<ReturnLetterDraft | null>(null);
   const [editedBody, setEditedBody] = useState('');
-  const [isDownloadingDocx, setIsDownloadingDocx] = useState(false);
+  const [savingFormat, setSavingFormat] = useState<LetterFormat | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   // Sync whenever sourceResult updates from PDF->Word/Excel or local extraction
@@ -166,6 +191,28 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
     }
   };
 
+  const discardModelLetter = () => {
+    setModelLetter(null);
+    if (modelInputRef.current) modelInputRef.current.value = '';
+  };
+
+  const handleSelectModelLetter = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setModelError(null);
+    setModelUsedNote(null);
+    setModelBusy(true);
+    try {
+      setModelLetter(await readModelLetterFile(file));
+    } catch (err: any) {
+      discardModelLetter();
+      setModelError(err?.message || 'மாதிரி கடிதத்தைப் படிக்க இயலவில்லை.');
+    } finally {
+      setModelBusy(false);
+      if (modelInputRef.current) modelInputRef.current.value = '';
+    }
+  };
+
   const handleLoadSampleLetter = async () => {
     const goSample = SAMPLE_DOCUMENTS.find((s) => s.id === 'sample-tn-go-1986') || SAMPLE_DOCUMENTS[0];
     setLetterInputMode('paste');
@@ -182,12 +229,12 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
     setExtractError(null);
     try {
       let workingResult = sourceResult;
-      if (!workingResult) {
-        if (!letterPastedText.trim() && !letterFileDataUrl) {
+      if (!workingResult && (letterPastedText.trim() || letterFileDataUrl || !modelLetter)) {
+        if (!modelLetter && !letterPastedText.trim() && !letterFileDataUrl) {
           setExtractError('பதில் உருவாக்க முதலில் கடிதம் ஒன்றைப் பதிவேற்றவும் அல்லது உரையை உள்ளிடவும்.');
           return;
         }
-        workingResult = await runTamifyOcrEnsemble(
+        const read = runTamifyOcrEnsemble(
           letterFileDataUrl
             ? {
                 imageBase64: letterFileDataUrl,
@@ -201,22 +248,70 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
                 userHint: letterFileName || 'Uploaded Letter'
               }
         );
-        onUpdateSourceResult(workingResult);
+        try {
+          workingResult = await read;
+          onUpdateSourceResult(workingResult);
+        } catch (err) {
+          // With a model letter the brief fields above are enough; only the AI/template path needs the text.
+          if (!modelLetter) throw err;
+        }
       }
 
-      const generated = await generateReturnLetterDraft(
-        workingResult,
-        {
-          stance,
-          language,
-          replyFromDesignation,
-          replyRefNumber,
-          customInstruction
-        },
-        brief
-      );
+      // Subject is one line in a letter even if typed/dictated across lines.
+      const useBrief = { ...brief, subject: brief.subject.replace(/\s*\n\s*/g, ' ').trim() };
+      let generated: ReturnLetterDraft;
+      if (modelLetter) {
+        // Department model: filled on this device only — never sent to Gemini or the server.
+        // A digital-PDF model keeps its exact format; only the reply content (and the
+        // பொருள் / பார்வை / ந.க.எண் / நாள் / பெறுநர் values) change.
+        const now = new Date();
+        const dd = (n: number) => String(n).padStart(2, '0');
+        const template = modelLetter.pages
+          ? buildModelTemplate(modelLetter.pages, {
+              subject: useBrief.subject,
+              refCite: `தங்களின் கடிதம் ${useBrief.referenceNumber}${useBrief.letterDate ? `, நாள்: ${useBrief.letterDate}` : ''}`,
+              replyRef: replyRefNumber.replace(/^(ந\.?\s*க\.?\s*எண்\.?|Rc\.?\s*No\.?)\s*/i, ''),
+              date: `${dd(now.getDate())}.${dd(now.getMonth() + 1)}.${now.getFullYear()}`,
+              recipient: useBrief.originalSender.split(/\n|,\s*/).map((x) => x.trim()).filter(Boolean)
+            })
+          : null;
+        const fill = fillModelLetter(modelLetter.text, useBrief, { replyFromDesignation, replyRefNumber });
+        generated = template
+          ? {
+              title: `பதில்_கடிதம்_${useBrief.subject.slice(0, 30)}`,
+              bodyText: buildReplyParagraphs({ stance, language, customInstruction }).join('\n\n'),
+              generatedBy: 'MODEL_LETTER',
+              brief: useBrief,
+              template
+            }
+          : {
+              title: `பதில்_கடிதம்_${useBrief.subject.slice(0, 30)}`,
+              bodyText: fill.bodyText,
+              generatedBy: 'MODEL_LETTER',
+              brief: useBrief
+            };
+        const usedName = modelLetter.fileName;
+        discardModelLetter(); // the model is gone the moment the letter is created
+        setModelUsedNote(
+          `"${usedName}" பயன்படுத்தப்பட்டு நினைவகத்திலிருந்து நீக்கப்பட்டது` +
+            (fill.blanksLeft ? ` · ${fill.blanksLeft} காலியிடங்களை நிரப்பவும்` : '')
+        );
+      } else {
+        generated = await generateReturnLetterDraft(
+          workingResult,
+          {
+            stance,
+            language,
+            replyFromDesignation,
+            replyRefNumber,
+            customInstruction
+          },
+          useBrief
+        );
+      }
       setDraft(generated);
       setEditedBody(generated.bodyText);
+      setReplyView('word');
 
       if (typeof window !== 'undefined' && window.innerWidth < 1024) {
         setTimeout(() => {
@@ -230,35 +325,47 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
     }
   };
 
-  const handleDownloadReplyDocx = async () => {
+  // "Save as" Word / PDF / JPEG / Excel — always from the edited text.
+  const handleSaveAs = async (format: LetterFormat) => {
     if (!draft) return;
-    setIsDownloadingDocx(true);
+    setSavingFormat(format);
+    setSaveError(null);
     try {
-      const updatedDraft: ReturnLetterDraft = { ...draft, bodyText: editedBody };
-      const blob = await generateReturnLetterDocxBlob(updatedDraft, 'TAU-Marutham');
-      const filename = buildExportFilename(updatedDraft.title || 'Tamify_Return_Letter', '.docx');
+      const { blob, filename } = await exportReplyLetter({ ...draft, bodyText: editedBody }, format, wordFont);
       await downloadBlobSafely(blob, filename);
+    } catch (err: any) {
+      setSaveError(err?.message || 'Save failed. Please try again.');
     } finally {
-      setIsDownloadingDocx(false);
+      setSavingFormat(null);
     }
   };
 
+  // Model-letter drafts: the edit box holds the reply content; the letter is the template around it.
+  const liveDraft = useMemo(() => (draft ? { ...draft, bodyText: editedBody } : null), [draft, editedBody]);
+  const layoutPages = useMemo(() => (liveDraft ? templatePages(liveDraft) : null), [liveDraft]);
+  const letterText = useMemo(() => (liveDraft ? fullLetterText(liveDraft) : editedBody), [liveDraft, editedBody]);
+
   const handleDownloadReplyTxt = async () => {
     if (!editedBody.trim()) return;
-    const blob = new Blob([editedBody], { type: 'text/plain;charset=utf-8' });
+    const blob = new Blob([letterText], { type: 'text/plain;charset=utf-8' });
     const filename = buildExportFilename(draft?.title || 'Tamify_Return_Letter', '.txt');
     await downloadBlobSafely(blob, filename);
   };
 
   const handleCopy = () => {
-    void copyTextSafely(editedBody);
+    void copyTextSafely(letterText);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   const handleShare = async () => {
-    await shareTextSafely(draft?.title || 'Tamify Return Letter', editedBody);
+    await shareTextSafely(draft?.title || 'Tamify Return Letter', letterText);
   };
+
+  const segBtn = (active: boolean) =>
+    `flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 min-h-10 text-sm font-semibold transition-all duration-150 cursor-pointer ${
+      active ? 'bg-surface text-ink shadow-[var(--shadow-card)]' : 'text-muted hover:text-ink'
+    }`;
 
   return (
     <div className="space-y-6">
@@ -278,66 +385,133 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
         className="hidden"
       />
 
+      <input
+        ref={modelInputRef}
+        id="input-model-letter"
+        type="file"
+        accept=".docx,.pdf,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        onChange={handleSelectModelLetter}
+        className="hidden"
+      />
+
+      {/* TOP: department model reply letter — device-only */}
+      <section id="model-letter-card" className="card p-4 sm:p-5">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-4">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-accent-soft text-accent flex items-center justify-center">
+              <FileUp className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="eyebrow">Optional · Department model letter</p>
+              <h2 className="section-title mt-0.5">துறையின் மாதிரி பதில் கடிதம்</h2>
+              <p className="flex items-start gap-1.5 text-xs text-muted mt-1 leading-relaxed">
+                <ShieldCheck className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
+                <span className="tamil">
+                  இந்தச் சாதனத்தில் மட்டுமே படிக்கப்படும் · சேவையகத்திலோ AI-க்கோ அனுப்பப்படாது · சேமிக்கப்படாது ·
+                  பதில் கடிதம் உருவானதும் நீக்கப்படும்
+                </span>
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 lg:justify-end shrink-0">
+            {modelLetter ? (
+              <>
+                <span id="model-letter-loaded" className="chip-success max-w-[16rem]">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate font-mono text-xs">{modelLetter.fileName}</span>
+                </span>
+                <button id="btn-model-letter-remove" onClick={discardModelLetter} className="btn btn-ghost btn-sm min-h-10">
+                  <X className="w-3.5 h-3.5" />
+                  <span>நீக்கு</span>
+                </button>
+              </>
+            ) : (
+              <button
+                id="btn-model-letter-upload"
+                onClick={() => modelInputRef.current?.click()}
+                disabled={modelBusy}
+                className="btn btn-secondary min-h-10"
+              >
+                {modelBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
+                <span>மாதிரி கடிதம் பதிவேற்று</span>
+                <span className="font-normal text-muted hidden sm:inline">.docx · PDF · .txt</span>
+              </button>
+            )}
+          </div>
+        </div>
+        {modelLetter && (
+          <p className="tamil text-xs text-muted mt-3 border-t border-line pt-3">
+            அடுத்த “பதில் கடிதம் உருவாக்கு” இந்த மாதிரியின் சொற்களைப் பயன்படுத்தும் — பொருள், பார்வை, ந.க.எண், நாள், பெறுநர்,
+            {' {{placeholders}} '}வந்த கடிதத்திலிருந்து நிரப்பப்படும். (நிலைப்பாடு / மொழி அமைப்புகள் பயன்படாது.)
+          </p>
+        )}
+        {modelError && (
+          <p role="alert" className="tamil flex items-start gap-1.5 text-xs text-danger mt-3">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>{modelError}</span>
+          </p>
+        )}
+        {modelUsedNote && !modelLetter && (
+          <p id="model-letter-discarded" className="tamil flex items-start gap-1.5 text-xs text-success mt-3">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>{modelUsedNote}</span>
+          </p>
+        )}
+      </section>
+
       {extractError && (
-        <div className="bg-red-500/10 border border-red-500/30 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
-            <p className="text-xs sm:text-sm font-semibold text-red-200">{extractError}</p>
+        <div className="rounded-xl bg-danger-soft border border-danger/30 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertCircle className="w-5 h-5 text-danger shrink-0 mt-0.5" />
+            <p className="tamil text-sm font-medium text-ink leading-relaxed break-words min-w-0">{extractError}</p>
           </div>
           <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
             {extractError.includes('MISSING_GEMINI_KEY') && (
-              <button
-                onClick={onOpenSettings}
-                className="px-3 py-1.5 bg-[#FFB800] text-black text-xs font-black uppercase flex items-center gap-1.5 cursor-pointer"
-              >
+              <button onClick={onOpenSettings} className="btn btn-secondary btn-sm min-h-10">
                 <KeyRound className="w-3.5 h-3.5" />
                 <span>Set OCR Key</span>
               </button>
             )}
-            <button
-              onClick={() => setExtractError(null)}
-              className="px-2.5 py-1.5 text-xs text-gray-400 hover:text-white cursor-pointer"
-            >
+            <button onClick={() => setExtractError(null)} className="btn btn-ghost btn-sm min-h-10">
               தவிர்
             </button>
           </div>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] gap-6 items-start lg:items-stretch">
         {/* LEFT COLUMN: UPLOAD INCOMING LETTER & CONFIGURE REPLY */}
-        <div className="bg-[#12141A] border border-white/10 p-5 sm:p-6 space-y-5 shadow-xl">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-4">
-            <div>
-              <h2 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
-                <MailCheck className="w-4 h-4 text-[#FFB800]" />
-                <span>1. வந்த கடிதம் & விவரங்கள் (INCOMING LETTER)</span>
-              </h2>
-              <p className="text-xs text-gray-400 mt-0.5">
-                கடிதத்தை PDF/படமாக பதிவேற்றவும் அல்லது உரையை ஒட்டவும்
-              </p>
+        <section className="card p-5 sm:p-6 space-y-6 min-w-0">
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <div className="w-10 h-10 shrink-0 rounded-xl bg-primary-soft text-primary flex items-center justify-center">
+                <MailCheck className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="eyebrow">Step 1 · Incoming letter</p>
+                <h2 className="section-title mt-0.5">வந்த கடிதம் & விவரங்கள்</h2>
+                <p className="tamil text-sm text-muted mt-0.5 leading-relaxed">
+                  கடிதத்தை PDF/படமாக பதிவேற்றவும் அல்லது உரையை ஒட்டவும்
+                </p>
+              </div>
             </div>
-            <div className="flex bg-[#0A0B0E] p-1 border border-white/10 self-start">
+            <div className="flex rounded-xl bg-surface-3 p-1 self-stretch" role="tablist">
               <button
                 onClick={() => setLetterInputMode('upload')}
-                className={`px-3 py-1.5 text-xs font-bold uppercase flex items-center gap-1.5 cursor-pointer ${
-                  letterInputMode === 'upload'
-                    ? 'bg-white/10 text-white border border-[#FFB800]/50'
-                    : 'text-gray-400 hover:text-white'
-                }`}
+                className={segBtn(letterInputMode === 'upload')}
+                role="tab"
+                aria-selected={letterInputMode === 'upload'}
               >
-                <UploadCloud className="w-3.5 h-3.5 text-[#FFB800]" />
+                <UploadCloud className="w-4 h-4" />
                 <span>பதிவேற்று</span>
               </button>
               <button
                 onClick={() => setLetterInputMode('paste')}
-                className={`px-3 py-1.5 text-xs font-bold uppercase flex items-center gap-1.5 cursor-pointer ${
-                  letterInputMode === 'paste'
-                    ? 'bg-white/10 text-white border border-[#FFB800]/50'
-                    : 'text-gray-400 hover:text-white'
-                }`}
+                className={segBtn(letterInputMode === 'paste')}
+                role="tab"
+                aria-selected={letterInputMode === 'paste'}
               >
-                <FileCode className="w-3.5 h-3.5 text-[#FFB800]" />
+                <FileCode className="w-4 h-4" />
                 <span>உரை</span>
               </button>
             </div>
@@ -345,38 +519,44 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
 
           {letterInputMode === 'upload' ? (
             <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   onClick={() => fileInputRef.current?.click()}
-                  className="bg-[#0A0B0E] hover:border-[#FFB800] border-2 border-dashed border-white/20 p-4 text-center flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors"
+                  className="group rounded-2xl border-2 border-dashed border-line-strong bg-surface-2 hover:border-primary hover:bg-primary-soft/40 px-4 py-6 text-center flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors duration-150 min-w-0"
                 >
-                  <UploadCloud className="w-6 h-6 text-[#FFB800]" />
-                  <span className="text-xs font-bold text-white uppercase">
+                  <span className="w-11 h-11 rounded-xl bg-primary-soft text-primary flex items-center justify-center">
+                    <UploadCloud className="w-5 h-5" />
+                  </span>
+                  <span
+                    className={`text-sm font-semibold text-ink max-w-full truncate ${letterFileName ? 'font-mono text-xs' : ''}`}
+                  >
                     {letterFileName ? letterFileName : 'PDF / படம் தேர்வு செய்'}
                   </span>
-                  <span className="text-[10px] text-gray-400 font-mono">Digital PDF (Offline) / Scan</span>
+                  <span className="text-xs text-muted">Digital PDF (Offline) / Scan</span>
                 </button>
                 <button
                   onClick={() => cameraInputRef.current?.click()}
-                  className="bg-[#0A0B0E] hover:border-[#00FF66] border border-white/15 p-4 text-center flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors"
+                  className="group rounded-2xl border border-line-strong bg-surface-2 hover:border-success hover:bg-success-soft/50 px-4 py-6 text-center flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors duration-150 min-w-0"
                 >
-                  <Camera className="w-6 h-6 text-[#00FF66]" />
-                  <span className="text-xs font-bold text-white uppercase">கேமரா ஸ்கேன் (Camera)</span>
-                  <span className="text-[10px] text-gray-400 font-mono">கடிதத்தை உடனே புகைப்படம் எடு</span>
+                  <span className="w-11 h-11 rounded-xl bg-success-soft text-success flex items-center justify-center">
+                    <Camera className="w-5 h-5" />
+                  </span>
+                  <span className="text-sm font-semibold text-ink">
+                    கேமரா ஸ்கேன் <span className="text-muted font-normal">Camera</span>
+                  </span>
+                  <span className="tamil text-xs text-muted">கடிதத்தை உடனே புகைப்படம் எடு</span>
                 </button>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  onClick={handleLoadSampleLetter}
-                  className="text-xs text-[#FFB800] hover:underline font-mono cursor-pointer"
-                >
-                  + மாதிரி அரசு கடிதத்தை ஏற்று (Load Sample G.O. Letter)
+                <button onClick={handleLoadSampleLetter} className="btn btn-ghost btn-sm min-h-10 text-primary -ml-2">
+                  <span>+ மாதிரி அரசு கடிதத்தை ஏற்று</span>
+                  <span className="text-muted font-normal hidden sm:inline">Load sample G.O. letter</span>
                 </button>
                 {(letterFileDataUrl || letterPastedText.trim()) && (
                   <button
                     onClick={() => extractIncomingLetter()}
                     disabled={isExtractingLetter}
-                    className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+                    className="btn btn-secondary btn-sm min-h-10"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isExtractingLetter ? 'animate-spin' : ''}`} />
                     <span>{isExtractingLetter ? 'படிக்கிறது...' : 'மீண்டும் படி (Re-Extract)'}</span>
@@ -385,25 +565,23 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
               </div>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <textarea
-                rows={5}
+                rows={6}
                 value={letterPastedText}
                 onChange={(e) => setLetterPastedText(e.target.value)}
                 placeholder="பதில் எழுத வேண்டிய கடிதத்தின் உரையை இங்கே ஒட்டவும்..."
-                className="w-full bg-[#0A0B0E] border border-white/20 focus:border-[#FFB800] p-3 text-xs text-gray-200 font-sans outline-none resize-y"
+                className="input tamil leading-relaxed resize-y"
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  onClick={handleLoadSampleLetter}
-                  className="text-xs text-[#FFB800] hover:underline font-mono cursor-pointer"
-                >
-                  + மாதிரி அரசு கடிதத்தை ஏற்று (Load Sample)
+                <button onClick={handleLoadSampleLetter} className="btn btn-ghost btn-sm min-h-10 text-primary -ml-2">
+                  <span>+ மாதிரி அரசு கடிதத்தை ஏற்று</span>
+                  <span className="text-muted font-normal hidden sm:inline">Load sample</span>
                 </button>
                 <button
                   onClick={() => extractIncomingLetter()}
                   disabled={isExtractingLetter || !letterPastedText.trim()}
-                  className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white text-xs font-bold uppercase cursor-pointer disabled:opacity-40"
+                  className="btn btn-secondary btn-sm min-h-10"
                 >
                   {isExtractingLetter ? 'படிக்கிறது...' : 'விவரங்களைப் பிரித்தெடு (Extract Brief)'}
                 </button>
@@ -411,177 +589,216 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
             </div>
           )}
 
-          {/* Extracted Brief Fields */}
-          <div className="bg-[#0A0B0E] border border-white/10 p-3.5 space-y-2.5">
-            <div className="text-[11px] font-mono uppercase text-[#00FF66]">
-              பிரித்தெடுக்கப்பட்ட கடிதச் சுருக்கம் (Extracted Metadata):
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-[10px] font-mono text-gray-400 block mb-1">
-                  வந்த கடித அனுப்புநர் (Reply To):
-                </label>
-                <input
-                  type="text"
-                  value={brief.originalSender}
-                  onChange={(e) => setBrief({ ...brief, originalSender: e.target.value })}
-                  className="w-full bg-[#12141A] border border-white/15 px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#FFB800]"
-                />
+          {(letterFileDataUrl || (sourceResult && letterPastedText.trim())) && (
+            <div className="rounded-2xl bg-surface-2 border border-line p-2 sm:p-3">
+              <p className="text-xs font-semibold text-muted px-1 pb-2 flex items-center gap-1.5">
+                <Eye className="w-3.5 h-3.5" /> வந்த கடிதம் <span className="font-normal">· Incoming letter</span>
+              </p>
+              <div className="max-h-[70vh] overflow-y-auto pr-1">
+                <IncomingLetterView dataUrl={letterFileDataUrl} mime={letterFileMime} text={letterPastedText} />
               </div>
-              <div>
-                <label className="text-[10px] font-mono text-gray-400 block mb-1">
-                  பார்வை / கடித எண் (Ref No):
+            </div>
+          )}
+
+          {/* Extracted Brief Fields */}
+          <div className="card-inset p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-success" />
+              <p className="text-sm font-semibold text-ink">
+                பிரித்தெடுக்கப்பட்ட கடிதச் சுருக்கம்{' '}
+                <span className="text-muted font-normal">Extracted metadata</span>
+              </p>
+            </div>
+            <div>
+              <label className="label" htmlFor="field-receiver-address">
+                பெறுநர் முகவரி <span className="text-muted font-normal">Receiver address · reply to</span>
+              </label>
+              <DictationField
+                id="field-receiver-address"
+                rows={3}
+                value={brief.originalSender}
+                onChange={(v) => setBrief({ ...brief, originalSender: v })}
+                placeholder="பெயர், பதவி, அலுவலகம், ஊர்…"
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-3">
+              <div className="min-w-0">
+                <label className="label">
+                  பார்வை / கடித எண் <span className="text-muted font-normal">Ref no</span>
                 </label>
                 <input
                   type="text"
                   value={brief.referenceNumber}
                   onChange={(e) => setBrief({ ...brief, referenceNumber: e.target.value })}
-                  className="w-full bg-[#12141A] border border-white/15 px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#FFB800]"
+                  className="input font-mono"
                 />
               </div>
             </div>
             <div>
-              <label className="text-[10px] font-mono text-gray-400 block mb-1">
-                பொருள் (Subject):
+              <label className="label" htmlFor="field-subject">
+                பொருள் <span className="text-muted font-normal">Subject</span>
               </label>
-              <input
-                type="text"
+              <DictationField
+                id="field-subject"
+                rows={2}
                 value={brief.subject}
-                onChange={(e) => setBrief({ ...brief, subject: e.target.value })}
-                className="w-full bg-[#12141A] border border-white/15 px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#FFB800]"
+                onChange={(v) => setBrief({ ...brief, subject: v })}
               />
             </div>
           </div>
 
           {/* Reply Configuration */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="space-y-4 border-t border-line pt-5">
             <div>
-              <label className="text-[10px] font-mono text-gray-400 block mb-1 uppercase">
-                பதில் நிலைப்பாடு (Decision / Stance)
-              </label>
-              <select
-                value={stance}
-                onChange={(e) => setStance(e.target.value as ReplyStance)}
-                className="w-full bg-[#0A0B0E] border border-white/20 px-2.5 py-2 text-xs text-white outline-none focus:border-[#FFB800]"
-              >
-                <option value="APPROVE">ஒப்புதல் / அனுமதி (Approve Request)</option>
-                <option value="ACKNOWLEDGE_REVIEW">பெறப்பட்டது & பரிசீலனையில் (Acknowledge & Review)</option>
-                <option value="REQUEST_CLARIFICATION">விளக்கம் / ஆவணம் கோரல் (Request Clarification)</option>
-                <option value="DECLINE">மறுப்பு / நிராகரிப்பு (Politely Decline)</option>
-              </select>
+              <p className="eyebrow">Step 2 · Reply settings</p>
+              <h3 className="text-sm font-semibold text-ink mt-0.5">பதில் அமைப்புகள்</h3>
             </div>
-            <div>
-              <label className="text-[10px] font-mono text-gray-400 block mb-1 uppercase">
-                பதில் மொழி (Language)
-              </label>
-              <select
-                value={language}
-                onChange={(e) => setLanguage(e.target.value as ReplyLanguage)}
-                className="w-full bg-[#0A0B0E] border border-white/20 px-2.5 py-2 text-xs text-white outline-none focus:border-[#FFB800]"
-              >
-                <option value="TAMIL">தமிழ் (Formal Tamil)</option>
-                <option value="ENGLISH">English (Formal Administrative)</option>
-                <option value="BILINGUAL">இருமொழி (Tamil + English Summary)</option>
-              </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="min-w-0">
+                <label className="label">
+                  பதில் நிலைப்பாடு <span className="text-muted font-normal">Decision / stance</span>
+                </label>
+                <select
+                  value={stance}
+                  onChange={(e) => setStance(e.target.value as ReplyStance)}
+                  className="input cursor-pointer"
+                >
+                  <option value="APPROVE">ஒப்புதல் / அனுமதி (Approve Request)</option>
+                  <option value="ACKNOWLEDGE_REVIEW">பெறப்பட்டது & பரிசீலனையில் (Acknowledge & Review)</option>
+                  <option value="REQUEST_CLARIFICATION">விளக்கம் / ஆவணம் கோரல் (Request Clarification)</option>
+                  <option value="DECLINE">மறுப்பு / நிராகரிப்பு (Politely Decline)</option>
+                </select>
+              </div>
+              <div className="min-w-0">
+                <label className="label">
+                  பதில் மொழி <span className="text-muted font-normal">Language</span>
+                </label>
+                <select
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value as ReplyLanguage)}
+                  className="input cursor-pointer"
+                >
+                  <option value="TAMIL">தமிழ் (Formal Tamil)</option>
+                  <option value="ENGLISH">English (Formal Administrative)</option>
+                  <option value="BILINGUAL">இருமொழி (Tamil + English Summary)</option>
+                </select>
+              </div>
+              <div className="min-w-0 sm:col-span-2">
+                <label className="label" htmlFor="field-sender-address">
+                  அனுப்புநர் முகவரி <span className="text-muted font-normal">Sender address · first line = signature</span>
+                </label>
+                <DictationField
+                  id="field-sender-address"
+                  rows={3}
+                  value={replyFromDesignation}
+                  onChange={setReplyFromDesignation}
+                  placeholder="பதவி, அலுவலகம், ஊர்…"
+                />
+              </div>
+              <div className="min-w-0">
+                <label className="label">
+                  நமது ந.க. எண் <span className="text-muted font-normal">Reply ref no</span>
+                </label>
+                <input
+                  type="text"
+                  value={replyRefNumber}
+                  onChange={(e) => setReplyRefNumber(e.target.value)}
+                  className="input font-mono"
+                />
+              </div>
             </div>
-            <div>
-              <label className="text-[10px] font-mono text-gray-400 block mb-1 uppercase">
-                நமது பதவி (From Designation)
-              </label>
-              <input
-                type="text"
-                value={replyFromDesignation}
-                onChange={(e) => setReplyFromDesignation(e.target.value)}
-                className="w-full bg-[#0A0B0E] border border-white/20 px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#FFB800]"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] font-mono text-gray-400 block mb-1 uppercase">
-                நமது ந.க. எண் (Reply Ref No)
-              </label>
-              <input
-                type="text"
-                value={replyRefNumber}
-                onChange={(e) => setReplyRefNumber(e.target.value)}
-                className="w-full bg-[#0A0B0E] border border-white/20 px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#FFB800]"
-              />
-            </div>
-          </div>
 
-          <div>
-            <label className="text-[10px] font-mono text-gray-400 block mb-1 uppercase">
-              கூடுதல் குறிப்பு (Custom Instructions - Optional)
-            </label>
-            <input
-              type="text"
-              value={customInstruction}
-              onChange={(e) => setCustomInstruction(e.target.value)}
-              placeholder="எ.கா. 15 நாட்களுக்குள் நேரில் ஆஜராகவும்..."
-              className="w-full bg-[#0A0B0E] border border-white/20 px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#FFB800]"
-            />
+            <div>
+              <label className="label" htmlFor="field-reply-content">
+                பதில் உள்ளடக்கம் / கூடுதல் குறிப்பு <span className="text-muted font-normal">Reply content · optional</span>
+              </label>
+              <DictationField
+                id="field-reply-content"
+                rows={3}
+                value={customInstruction}
+                onChange={setCustomInstruction}
+                placeholder="எ.கா. 15 நாட்களுக்குள் நேரில் ஆஜராகவும்..."
+              />
+            </div>
           </div>
 
           <button
             id="btn-generate-reply-standalone"
             onClick={handleGenerateReply}
             disabled={isGenerating || isExtractingLetter}
-            className="w-full bg-[#FFB800] hover:bg-[#ffc633] text-black font-black px-5 py-3 text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 shadow-lg"
+            className={`btn w-full min-h-12 text-sm ${draft ? 'btn-secondary' : 'btn-primary'}`}
           >
             <Sparkles className={`w-4 h-4 ${isGenerating ? 'animate-spin' : ''}`} />
-            <span>
-              {isGenerating
-                ? 'பதில் கடிதம் தயாராகிறது...'
-                : 'பதில் கடிதம் உருவாக்கு (GENERATE RETURN LETTER)'}
-            </span>
+            {isGenerating ? (
+              <span>பதில் கடிதம் தயாராகிறது...</span>
+            ) : (
+              <>
+                <span>பதில் கடிதம் உருவாக்கு</span>
+                <span className="font-normal opacity-75 hidden sm:inline">Generate return letter</span>
+              </>
+            )}
           </button>
-        </div>
+        </section>
 
         {/* RIGHT COLUMN: GENERATED RETURN LETTER & EXPORT */}
-        <div
+        <section
           ref={draftPanelRef}
-          className="bg-[#12141A] border border-white/10 p-5 sm:p-6 flex flex-col justify-between min-h-[580px] shadow-xl space-y-4"
+          className="card p-5 sm:p-6 flex flex-col gap-5 lg:min-h-[640px] min-w-0"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-4">
-            <div>
-              <h2 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-[#00FF66]"></span>
-                <span>2. பதில் கடித வெளியீடு (REPLY LETTER OUTPUT)</span>
+          <div className="flex flex-col gap-4">
+            <div className="min-w-0">
+              <p className="eyebrow">Step 3 · Reply letter</p>
+              <h2 className="section-title mt-0.5 flex items-center gap-2">
+                <span className={`w-2 h-2 rounded-full shrink-0 ${draft ? 'bg-success' : 'bg-line-strong'}`}></span>
+                <span>பதில் கடித வெளியீடு</span>
               </h2>
-              <p className="text-xs text-gray-400 mt-0.5 font-mono">
+              <p className={`text-xs text-muted mt-1 ${draft ? 'font-mono' : 'tamil'}`}>
                 {draft
-                  ? `Draft via ${draft.generatedBy === 'GEMINI_AI' ? 'Gemini AI' : 'Offline Official Template'} • TAU-Marutham`
+                  ? `Draft via ${
+                      draft.generatedBy === 'GEMINI_AI'
+                        ? 'Gemini AI'
+                        : draft.generatedBy === 'MODEL_LETTER'
+                        ? 'Department model letter (on-device)'
+                        : 'Offline Official Template'
+                    } • TAU-Marutham`
                   : 'இடதுபுறம் கடிதத்தை ஏற்றி "பதில் கடிதம் உருவாக்கு" அழுத்தவும்'}
               </p>
             </div>
 
             {draft && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={handleDownloadReplyDocx}
-                  disabled={isDownloadingDocx}
-                  className="bg-[#00FF66] hover:bg-[#00e65c] text-black font-black px-3.5 py-2 text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow-lg"
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-surface-2 border border-line p-1.5">
+                <SaveAsMenu onSave={handleSaveAs} busy={savingFormat} className="w-full sm:w-auto" />
+                <select
+                  id="select-reply-font"
+                  value={wordFont}
+                  onChange={(e) => setWordFont(e.target.value as TamilWordFont)}
+                  className="input !h-10 !py-0 !w-auto text-xs cursor-pointer"
+                  title="Word எழுத்துரு · font for the Word file"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{isDownloadingDocx ? 'உருவாகிறது...' : 'WORD (.DOCX)'}</span>
-                </button>
-                <button
-                  onClick={handleDownloadReplyTxt}
-                  className="bg-[#0A0B0E] hover:bg-white/10 text-gray-200 border border-white/15 px-3 py-2 text-xs font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+                  {[...TAU_FONTS, 'Nirmala UI', 'Latha'].map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+                <a
+                  href={TVA_FONTS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="tamil text-[11px] text-primary underline px-1"
+                  title="TAU எழுத்துருக்களை tamilvu.org-இல் பதிவிறக்கவும்"
                 >
+                  எழுத்துரு
+                </a>
+                <button onClick={handleDownloadReplyTxt} className="btn btn-secondary btn-sm min-h-10">
                   <FileText className="w-3.5 h-3.5" />
-                  <span>.TXT</span>
+                  <span className="font-mono">.txt</span>
                 </button>
-                <button
-                  onClick={handleCopy}
-                  className="bg-[#0A0B0E] hover:bg-white/10 text-gray-200 border border-white/15 px-2.5 py-2 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5 text-[#00FF66]" /> : <Copy className="w-3.5 h-3.5" />}
+                <button onClick={handleCopy} className="btn btn-ghost btn-sm min-h-10">
+                  {copied ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copied ? 'Copied' : 'Copy'}</span>
                 </button>
-                <button
-                  onClick={handleShare}
-                  className="bg-[#0A0B0E] hover:bg-white/10 text-gray-200 border border-white/15 px-2.5 py-2 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                >
+                <button onClick={handleShare} className="btn btn-ghost btn-sm min-h-10">
                   <Share2 className="w-3.5 h-3.5" />
                   <span>Share</span>
                 </button>
@@ -590,33 +807,97 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
           </div>
 
           {draft ? (
-            <div className="flex-1 flex flex-col space-y-3">
+            <div className="flex-1 flex flex-col gap-3 min-w-0">
               <SavedFileBanner compact />
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-gray-400 bg-[#0A0B0E] px-3 py-1.5 border border-white/5">
-                <span className="truncate">அனுப்புநர்: {brief.originalSender}</span>
-                <span>{editedBody.trim().split(/\s+/).filter(Boolean).length} சொற்கள்</span>
+              {saveError && (
+                <div role="alert" className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{saveError}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex rounded-xl bg-surface-3 p-1" role="tablist">
+                  <button
+                    id="btn-reply-view-word"
+                    onClick={() => setReplyView('word')}
+                    className={segBtn(replyView === 'word')}
+                    role="tab"
+                    aria-selected={replyView === 'word'}
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>Word</span>
+                  </button>
+                  <button
+                    id="btn-reply-view-edit"
+                    onClick={() => setReplyView('edit')}
+                    className={segBtn(replyView === 'edit')}
+                    role="tab"
+                    aria-selected={replyView === 'edit'}
+                  >
+                    <PencilLine className="w-4 h-4" />
+                    <span>திருத்து</span>
+                  </button>
+                </div>
+                <span className="chip-muted shrink-0">
+                  <span className="font-mono">{editedBody.trim().split(/\s+/).filter(Boolean).length}</span> சொற்கள்
+                </span>
               </div>
-              <textarea
-                value={editedBody}
-                onChange={(e) => setEditedBody(e.target.value)}
-                rows={18}
-                className="w-full flex-1 bg-[#0A0B0E] border border-white/20 p-4 text-xs sm:text-sm text-gray-100 font-sans leading-relaxed outline-none focus:border-[#00FF66] resize-y"
-              />
+              {/* Paper on a desk */}
+              <div className="flex-1 flex flex-col rounded-2xl bg-surface-3 border border-line p-2 sm:p-5 overflow-x-auto">
+                {replyView === 'word' ? (
+                  layoutPages ? <LayoutLetterView pages={layoutPages} /> : <WordPageView text={editedBody} />
+                ) : (
+                  <>
+                  {layoutPages && (
+                    <p id="reply-edit-scope" className="tamil text-xs text-muted pb-2">
+                      மாதிரிக் கடிதத்தின் வடிவம் அப்படியே இருக்கும் — பதில் உள்ளடக்கத்தை மட்டும் இங்கே திருத்தவும் (பத்திகளுக்கு இடையே ஒரு வெற்று வரி).{' '}
+                      <span className="font-normal">Model format is kept; edit the reply content only.</span>
+                    </p>
+                  )}
+                  <PhraseBank onPick={(p) => replyEditorRef.current?.insert(p)} />
+                  <DictationField
+                    ref={replyEditorRef}
+                    id="reply-edit-text"
+                    value={editedBody}
+                    onChange={setEditedBody}
+                    rows={18}
+                    hint="மைக்: சொல்லியபடி சேர்க்கும் · மாற்றி எழுத: வாக்கியத்தைத் தேர்ந்தெடுத்துப் பேசவும் (rephrase by voice)"
+                    areaClassName="tamil w-full flex-1 bg-paper text-paper-ink rounded-sm border border-line shadow-[var(--shadow-pop)] px-5 sm:px-8 py-5 sm:py-7 text-sm sm:text-[15px] leading-[1.9] outline-none resize-y min-h-[560px]"
+                  />
+                  </>
+                )}
+              </div>
             </div>
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center text-center p-8 text-gray-400 space-y-3">
-              <div className="w-14 h-14 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-[#FFB800]">
-                <MailCheck className="w-7 h-7" />
+            <div className="flex-1 flex flex-col rounded-2xl bg-surface-2 border border-line p-3 sm:p-5">
+              <div className="relative flex-1 flex flex-col items-center justify-center text-center bg-surface rounded-xl border border-dashed border-line-strong px-6 py-12 sm:py-16 overflow-hidden">
+                {/* faint letter skeleton */}
+                <div aria-hidden="true" className="hidden sm:block absolute inset-x-8 top-8 space-y-2.5 opacity-60">
+                  <div className="h-2 w-1/3 rounded-full bg-surface-3" />
+                  <div className="h-2 w-1/4 rounded-full bg-surface-3" />
+                </div>
+                <div aria-hidden="true" className="hidden sm:block absolute inset-x-8 bottom-8 space-y-2.5 opacity-60">
+                  <div className="h-2 w-full rounded-full bg-surface-3" />
+                  <div className="h-2 w-11/12 rounded-full bg-surface-3" />
+                  <div className="h-2 w-2/3 rounded-full bg-surface-3" />
+                  <div className="h-2 w-1/4 rounded-full bg-surface-3 ml-auto mt-5" />
+                </div>
+                <div className="relative flex flex-col items-center gap-3 py-10">
+                  <div className="w-14 h-14 rounded-2xl bg-primary-soft text-primary flex items-center justify-center">
+                    <MailCheck className="w-7 h-7" />
+                  </div>
+                  <h3 className="text-ink font-semibold">
+                    பதில் கடிதம் தயார் நிலையில் உள்ளது{' '}
+                    <span className="text-muted font-normal block sm:inline text-sm">Reply studio ready</span>
+                  </h3>
+                  <p className="tamil text-muted text-sm max-w-sm leading-relaxed">
+                    Digital PDF அல்லது கடித உரையைப் பயன்படுத்தி இணையம் இல்லாமலும் (Offline Official Template) பதில் கடிதத்தை TAU-Marutham Word (.docx) வடிவில் பெறலாம்.
+                  </p>
+                </div>
               </div>
-              <h3 className="text-sm font-bold text-white uppercase">
-                பதில் கடிதம் தயார் நிலையில் உள்ளது (Reply Studio Ready)
-              </h3>
-              <p className="text-xs text-gray-400 max-w-sm">
-                Digital PDF அல்லது கடித உரையைப் பயன்படுத்தி இணையம் இல்லாமலும் (Offline Official Template) பதில் கடிதத்தை TAU-Marutham Word (.docx) வடிவில் பெறலாம்.
-              </p>
             </div>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

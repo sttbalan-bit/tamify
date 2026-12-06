@@ -14,7 +14,6 @@ import {
   WidthType,
   AlignmentType,
   BorderStyle,
-  Header,
   Footer,
   PageNumber,
   HeadingLevel,
@@ -23,6 +22,9 @@ import {
   VerticalAlign
 } from 'docx';
 import { OCRProcessResult, DocxExportConfig, TableBlock } from '../types';
+import { buildDocumentBlocks, columnWeights } from './documentBlocks';
+import { toLetterPages, usableLayout } from './layoutModel';
+import { generateLayoutDocxBlob } from './layoutDocx';
 
 function makeFontSpec(fontName: string) {
   return {
@@ -96,7 +98,8 @@ function renderTableBlock(
   tbl: TableBlock,
   primaryFont: string,
   halfPoints: number,
-  borderColor: string
+  borderColor: string,
+  usableWidthTwips = 9506
 ): (Paragraph | Table)[] {
   const out: (Paragraph | Table)[] = [];
   const fontSpec = makeFontSpec(primaryFont);
@@ -121,7 +124,9 @@ function renderTableBlock(
 
   const maxRowCols = tbl.rows.reduce((max, r) => Math.max(max, r.length), 0);
   const colCount = Math.max(1, tbl.headers?.length || 0, maxRowCols);
-  const colWidthPct = Math.max(10, Math.floor(100 / colCount));
+  // Column widths follow content (as in the preview), not equal splits.
+  const colTwips = columnWeights(tbl, colCount).map((w) => Math.round(w * usableWidthTwips));
+  const cellWidth = (idx: number) => ({ size: colTwips[idx], type: WidthType.DXA });
 
   const tableRows: TableRow[] = [];
 
@@ -129,10 +134,10 @@ function renderTableBlock(
     tableRows.push(
       new TableRow({
         tableHeader: true,
-        children: tbl.headers.map(
-          (h) =>
+        children: Array.from({ length: colCount }, (_, idx) => tbl.headers[idx] ?? '').map(
+          (h, idx) =>
             new TableCell({
-              width: { size: colWidthPct, type: WidthType.PERCENTAGE },
+              width: cellWidth(idx),
               margins: CELL_MARGINS,
               borders: cellBorders,
               verticalAlign: VerticalAlign.CENTER,
@@ -140,7 +145,7 @@ function renderTableBlock(
               children: [
                 new Paragraph({
                   alignment: AlignmentType.CENTER,
-                  children: buildStyledRuns(h, primaryFont, halfPoints, '0F172A', true)
+                  children: buildStyledRuns(h || ' ', primaryFont, halfPoints, '0F172A', true)
                 })
               ]
             })
@@ -154,9 +159,9 @@ function renderTableBlock(
     tableRows.push(
       new TableRow({
         children: paddedRow.map(
-          (cell) =>
+          (cell, idx) =>
             new TableCell({
-              width: { size: colWidthPct, type: WidthType.PERCENTAGE },
+              width: cellWidth(idx),
               margins: CELL_MARGINS,
               borders: cellBorders,
               verticalAlign: VerticalAlign.CENTER,
@@ -174,7 +179,8 @@ function renderTableBlock(
   if (tableRows.length > 0) {
     out.push(
       new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
+        width: { size: usableWidthTwips, type: WidthType.DXA },
+        columnWidths: colTwips,
         rows: tableRows
       })
     );
@@ -189,12 +195,26 @@ export async function generateTamilDocxBlob(
   config: DocxExportConfig
 ): Promise<Blob> {
   const primaryFont = config.fontFamily || 'TAU-Marutham';
+
+  // Digital PDF, text unedited: rebuild the PDF's own page layout.
+  const layout = usableLayout(result);
+  if (layout) {
+    // The PDF's own line breaks are kept (Word still justifies lines that end in a manual
+    // break), so every line holds the same words as in the PDF whatever the font's width.
+    return generateLayoutDocxBlob(toLetterPages(layout), {
+      font: primaryFont,
+      title: result.metadata?.documentTitle,
+      keepLineBreaks: true,
+    });
+  }
   const fontSpec = makeFontSpec(primaryFont);
   const defaultFontSizePt = config.fontSize || 12;
   const halfPoints = defaultFontSizePt * 2;
   const borderColor = (config.tableBorderColor || 'CBD5E0').replace('#', '');
 
   const docChildren: (Paragraph | Table)[] = [];
+  // A4 minus the 1200-twip margins set below.
+  const usableWidthTwips = (config.pageOrientation === 'landscape' ? 16838 : 11906) - 2400;
 
   // 1. Government / Official Letterhead (if configured)
   if (config.includeHeaderLetterhead) {
@@ -298,86 +318,14 @@ export async function generateTamilDocxBlob(
     }
   }
 
-  // 4. Document Body Lines & Inline Multi-Table Placement
-  let nextTableIndex = 0;
-  let hadInlineTables = false;
-  let i = 0;
-  while (i < result.lines.length) {
-    const line = result.lines[i];
-    const textTrim = line.tamilText.trim();
-
-    if (/^Page\s+\d+\s+Table\s+\d+$/i.test(textTrim) || /^\*{4,}$/.test(textTrim)) {
-      i++;
+  // 4. Document body: lines and inline tables in preview order (shared with Excel export)
+  for (const block of buildDocumentBlocks(result)) {
+    if (block.kind === 'table') {
+      docChildren.push(...renderTableBlock(block.table, primaryFont, halfPoints, borderColor, usableWidthTwips));
       continue;
     }
-
-    if (line.type === 'TABLE_ROW' || textTrim.includes('|')) {
-      hadInlineTables = true;
-      // Collect contiguous block of pipe/table lines, splitting cleanly on repeated header rows
-      const subBlocks: string[][] = [[]];
-      while (
-        i < result.lines.length &&
-        (result.lines[i].type === 'TABLE_ROW' || result.lines[i].tamilText.trim().includes('|'))
-      ) {
-        const rowStr = result.lines[i].tamilText.trim();
-        const curBlock = subBlocks[subBlocks.length - 1];
-        const looksLikeRestartedHeader =
-          curBlock.length >= 2 &&
-          /(?:வ\.?\s*எண்|வரிசை\s*எண்|sl\.?\s*no|s\.?\s*no)/i.test(rowStr.split('|')[0] || rowStr);
-        if (looksLikeRestartedHeader) {
-          subBlocks.push([rowStr]);
-        } else {
-          curBlock.push(rowStr);
-        }
-        i++;
-      }
-
-      for (const rawBlock of subBlocks) {
-        if (result.tables && nextTableIndex < result.tables.length) {
-          const tbl = result.tables[nextTableIndex++];
-          const prevLineText = i > 0 ? result.lines[subBlocks.length === 1 ? Math.max(0, i - rawBlock.length - 1) : i]?.tamilText?.trim() : '';
-          const suppressCaption = Boolean(tbl.caption && prevLineText && prevLineText.includes(tbl.caption.trim()));
-          docChildren.push(
-            ...renderTableBlock(
-              suppressCaption ? { ...tbl, caption: undefined } : tbl,
-              primaryFont,
-              halfPoints,
-              borderColor
-            )
-          );
-        } else {
-          const parsedRows = rawBlock
-            .map((row) =>
-              row
-                .split('|')
-                .map((c) => c.trim())
-                .filter((c) => c !== '' && !/^-+$/.test(c))
-            )
-            .filter((r) => r.length >= 2);
-          if (parsedRows.length > 0) {
-            const inlineTable: TableBlock = {
-              id: `inline-tbl-${nextTableIndex++}`,
-              headers: parsedRows[0],
-              rows: parsedRows.slice(1)
-            };
-            docChildren.push(...renderTableBlock(inlineTable, primaryFont, halfPoints, borderColor));
-          }
-        }
-      }
-      continue;
-    }
-
-    const isCenteredHeader =
-      line.type === 'HEADER' ||
-      textTrim === '(அல்லது)' ||
-      textTrim === 'அல்லது' ||
-      textTrim.startsWith('உறுதிமொழி படிவம்');
-
-    const isUnderlined =
-      textTrim.includes('தேர்வு செய்யப்பட்டிருக்க வேண்டும்') ||
-      textTrim.includes('கீழ்க்காணும்');
-
-    if (isCenteredHeader) {
+    const { line, role, underline } = block;
+    if (role === 'title' || role === 'header') {
       docChildren.push(
         new Paragraph({
           alignment: AlignmentType.CENTER,
@@ -385,13 +333,13 @@ export async function generateTamilDocxBlob(
           children: buildStyledRuns(
             line.tamilText,
             primaryFont,
-            i === 0 ? halfPoints + 4 : halfPoints + 1,
+            role === 'title' ? halfPoints + 4 : halfPoints + 1,
             '0F172A',
             true
           )
         })
       );
-    } else if (line.type === 'SIGNATURE') {
+    } else if (role === 'signature') {
       docChildren.push(
         new Paragraph({
           alignment: AlignmentType.RIGHT,
@@ -399,7 +347,7 @@ export async function generateTamilDocxBlob(
           children: buildStyledRuns(line.tamilText, primaryFont, halfPoints, '1E293B', true)
         })
       );
-    } else if (line.type === 'REFERENCE' || line.type === 'SUBJECT') {
+    } else if (role === 'label') {
       docChildren.push(
         new Paragraph({
           spacing: { before: 100, after: 80 },
@@ -414,25 +362,9 @@ export async function generateTamilDocxBlob(
             after: 80,
             line: Math.round((config.lineSpacing || 1.15) * 240)
           },
-          children: buildStyledRuns(
-            line.tamilText,
-            primaryFont,
-            halfPoints,
-            '1E293B',
-            isUnderlined,
-            isUnderlined
-          )
+          children: buildStyledRuns(line.tamilText, primaryFont, halfPoints, '1E293B', underline, underline)
         })
       );
-    }
-
-    i++;
-  }
-
-  // 5. Render Any Remaining Structured Tables Not Encountered Inline
-  if (result.tables && !hadInlineTables && nextTableIndex < result.tables.length) {
-    for (let t = nextTableIndex; t < result.tables.length; t++) {
-      docChildren.push(...renderTableBlock(result.tables[t], primaryFont, halfPoints, borderColor));
     }
   }
 
@@ -528,23 +460,6 @@ export async function generateTamilDocxBlob(
               right: 1200
             }
           }
-        },
-        headers: {
-          default: new Header({
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.RIGHT,
-                children: [
-                  new TextRun({
-                    text: `${primaryFont} • Tamil Unicode Export (UTF-8)`,
-                    size: 16,
-                    color: '718096',
-                    font: fontSpec
-                  })
-                ]
-              })
-            ]
-          })
         },
         footers: {
           default: new Footer({

@@ -95,12 +95,14 @@ export interface OCRProcessResult {
   };
   processingTimeMs: number;
   logs: string[];
+  /** Digital-PDF page geometry for exact-layout Word / Excel export. */
+  pdfLayout?: import('./lib/pdfLayout').PdfLayout;
 }
 
 export interface DocxExportConfig {
   documentTitle: string;
   fontSize: number;
-  fontFamily: 'TAU-Marutham' | 'Marutham' | 'Noto Sans Tamil' | 'Nirmala UI' | 'Latha' | 'Vijaya' | 'Tamil Sangam MN' | 'Arial Unicode MS';
+  fontFamily: import('./lib/tamilFonts').TamilWordFont;
   includeHeaderLetterhead: boolean;
   letterheadText?: string;
   subLetterheadText?: string;
@@ -143,7 +145,7 @@ export interface BatchProcessSettings {
 
 export interface BatchZipExportConfig {
   zipFileName: string;
-  fontFamily: 'TAU-Marutham' | 'Marutham' | 'Noto Sans Tamil' | 'Nirmala UI' | 'Latha' | 'Vijaya' | 'Tamil Sangam MN' | 'Arial Unicode MS';
+  fontFamily: import('./lib/tamilFonts').TamilWordFont;
   fontSize: number;
   includeLetterhead: boolean;
   includeMetadataBox: boolean;

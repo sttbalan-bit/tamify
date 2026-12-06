@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Tamify" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.Tamify" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:windowBackground">@color/tamify_bg</item>
+        <!-- Brand indigo status bar reads well with both the light and dark web themes. -->
         <item name="android:statusBarColor">@color/tamify_header</item>
-        <item name="android:navigationBarColor">@color/tamify_bg</item>
-        <item name="colorPrimary">@color/tamify_amber</item>
-        <item name="colorSecondary">@color/tamify_green</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">@color/tamify_navbar</item>
+        <item name="colorPrimary">@color/tamify_primary</item>
+        <item name="colorSecondary">@color/tamify_accent</item>
     </style>
 </resources>

@@ -482,7 +482,9 @@ assert(
   `Tables: ${extractedTbls.length}`
 );
 
-const xlsxBuf = generateTamilXlsxArrayBuffer(parsedDoc);
+// Rule: a multi-page PDF whose page tables share one header -> one consolidated data table.
+const multiPageDoc = { ...parsedDoc, metadata: { ...parsedDoc.metadata, pageCount: 2 } };
+const xlsxBuf = generateTamilXlsxArrayBuffer(multiPageDoc);
 const wbRead = XLSX.read(xlsxBuf, { type: 'array' });
 const firstSheet = wbRead.Sheets[wbRead.SheetNames[0]];
 const sheetRows = XLSX.utils.sheet_to_json<any[]>(firstSheet, { header: 1 });
@@ -495,6 +497,26 @@ assert(
     sheetRows[1]?.[2] === 1500,
   'Generated .xlsx workbook consolidates into single sheet with single header, zero blank rows, and numeric Tamil cells',
   `Sheets: ${wbRead.SheetNames.join(', ')}, rows=${sheetRows.length}`
+);
+
+// Rule: a single-page PDF with a table -> the sheet mirrors the document as shown (like Word).
+const layoutWb = XLSX.read(generateTamilXlsxArrayBuffer({ ...parsedDoc, metadata: { ...parsedDoc.metadata, pageCount: 1 } }), { type: 'array' });
+const layoutSheet = layoutWb.Sheets[layoutWb.SheetNames[0]];
+const layoutRows = XLSX.utils.sheet_to_json<any[]>(layoutSheet, { header: 1, blankrows: true, defval: '' });
+const layoutFirstCol = layoutRows.map((r) => String(r[0] ?? ''));
+const nonTableLines = parsedDoc.lines.filter((l) => l.type !== 'TABLE_ROW' && !l.tamilText.includes('|')).map((l) => l.tamilText.trim()).filter(Boolean);
+const hdrIdx = layoutRows.findIndex((r) => r[0] === 'வ.எண்');
+assert(
+  layoutWb.SheetNames.length === 1 &&
+    nonTableLines.every((t) => layoutFirstCol.includes(t)) &&
+    layoutFirstCol.indexOf(nonTableLines[0]) === 0 &&
+    hdrIdx > 0 &&
+    layoutRows[hdrIdx][1] === 'பெயர்' &&
+    layoutRows[hdrIdx + 1][1] === 'கந்தன்' &&
+    layoutRows[hdrIdx + 1][2] === 1500 &&
+    (layoutSheet['!merges'] ?? []).some((m: any) => m.s.r === 0 && m.e.c === 2),
+  'Single-page Excel keeps the document layout: every text line in order, table inline with numeric cells, text rows merged across columns',
+  `rows=${JSON.stringify(layoutRows.slice(0, 14))}`
 );
 
 // Return Letter extraction & draft check
@@ -1273,6 +1295,493 @@ await (async () => {
       cropBox.y === 10 &&
       cropBox.height === 190,
     'Organizer range/order/history helpers and PdfLibEngine contract operations (merge, rotate, rotated crop) match PDFBox contract'
+  );
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 19: Phase 3 Searchable Tamil PDF (text layer)
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 19: Phase 3 Searchable Tamil PDF ---');
+await (async () => {
+  const { readFileSync } = await import('node:fs');
+  const { PDFDocument, StandardFonts, degrees } = await import('pdf-lib');
+  const { detectLineBands } = await import('./src/searchable/lineBands');
+  const { reconcileBands, layoutPage, displayToUserMatrix, displaySize } = await import('./src/searchable/textLayerLayout');
+  const { makeSearchable } = await import('./src/searchable/searchablePipeline');
+  const { getPdfJs } = await import('./src/lib/pdfExtractor');
+
+  const T = (...cps: number[]) => String.fromCodePoint(...cps);
+  // Contains pre-base vowel signs (ெ ே ை) that shaping would reorder.
+  const L1 = T(0x0B85, 0x0BB0, 0x0B9A, 0x0BC1, 0x0020, 0x0B86, 0x0BA3, 0x0BC8); // அரசு ஆணை
+  const L2 = T(0x0B95, 0x0BC6, 0x0BB3, 0x0BB0, 0x0BB5, 0x0BCD) + ' G.O. 123';    // கெளரவ் G.O. 123
+  const L3 = T(0x0BA4, 0x0BC7, 0x0BA4, 0x0BBF) + ' 01.02.1968';                   // தேதி 01.02.1968
+
+  // Synthetic raster: rows of ink, a thin mark fragment above row 2, a full-width rule.
+  const W = 200, H = 300;
+  const gray = new Uint8Array(W * H).fill(255);
+  // Glyph-like ink: 2-px strokes every 5 px (~40% row coverage, like real text).
+  const fill = (x0: number, y0: number, x1: number, y1: number, solid = false) => {
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) if (solid || (x - x0) % 5 < 2 || x === x1 - 1) gray[y * W + x] = 0;
+  };
+  fill(20, 40, 180, 60);         // line 1
+  fill(30, 92, 40, 95);          // vowel-sign fragment (merges into line 2)
+  fill(20, 97, 160, 117);        // line 2
+  fill(0, 140, 200, 142, true);  // table rule (ignored)
+  fill(20, 160, 120, 180);       // line 3
+  const bands = detectLineBands(gray, W, H);
+  const bandsOk =
+    bands.length === 3 &&
+    bands[1].top === 92 && bands[1].bottom === 117 &&
+    bands[0].left === 20 && bands[0].right === 180;
+  assert(bandsOk, 'Phase 3: ink-band detection finds text lines, merges Tamil mark fragments and ignores rules',
+    JSON.stringify(bands));
+
+  const merged = reconcileBands(bands, 2);
+  const split = reconcileBands(bands, 5);
+  const fallback = layoutPage({ lines: ['a', 'b'], bands: [], imageWidth: 100, imageHeight: 100, pageWidth: 100, pageHeight: 100 });
+  const m90 = displayToUserMatrix(90, { x: 0, y: 0, width: 100, height: 200 });
+  // /Rotate 90 is clockwise: display top-left (0, H'=100) is the user bottom-left (0, 0).
+  const apply = (m: number[], x: number, y: number) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  assert(
+    merged.length === 2 && merged[0].bottom === 117 &&
+      split.length === 5 &&
+      fallback.length === 2 && fallback[0].baseline > fallback[1].baseline &&
+      JSON.stringify(apply(m90, 0, 100)) === '[0,0]' &&
+      JSON.stringify(apply(displayToUserMatrix(270, { x: 0, y: 0, width: 100, height: 200 }), 0, 0)) === '[0,200]' &&
+      displaySize(90, 100, 200).width === 200,
+    'Phase 3: band reconciliation, fallback layout and rotation matrices are correct'
+  );
+
+  // End-to-end: p1 scanned, p2 scanned + rotated 90°, p3 already has a text layer.
+  const src = await PDFDocument.create();
+  const p1 = src.addPage([W, H]);
+  p1.drawRectangle({ x: 20, y: H - 60, width: 160, height: 20 });
+  const p2 = src.addPage([W, H]);
+  p2.setRotation(degrees(90));
+  const p3 = src.addPage([W, H]);
+  p3.drawText('Existing digital text layer here', { x: 10, y: 150, size: 8, font: await src.embedFont(StandardFonts.Helvetica) });
+  const srcBytes = await src.save();
+
+  const ocrCalls: number[] = [];
+  const res = await makeSearchable(srcBytes, {
+    loadFont: async () => new Uint8Array(readFileSync('./public/fonts/NotoSansTamil-Regular.ttf')),
+    rasterize: async (page: any) => {
+      const vp = page.getViewport({ scale: 1 });
+      return vp.width === W
+        ? { gray, width: W, height: H, jpegBase64: '' }
+        : { gray: new Uint8Array(vp.width * vp.height).fill(255), width: vp.width, height: vp.height, jpegBase64: '' };
+    },
+    ocr: async (_b64: string, n: number) => {
+      ocrCalls.push(n);
+      return n === 1 ? [L1, L2, L3] : [L1];
+    },
+  });
+
+  const pdfjs = await getPdfJs();
+  const out = await pdfjs.getDocument({ data: res.bytes!.slice(), disableWorker: true, isEvalSupported: false } as any).promise;
+  const pageText = async (n: number) => (await (await out.getPage(n)).getTextContent()).items.map((i: any) => i.str);
+  // pdf.js splits items at wide gaps and emits '' at line ends; search/copy uses the joined text.
+  const t1 = (await pageText(1)).join('');
+  const t2 = (await pageText(2)).join('');
+  const t3 = (await pageText(3)).join('');
+  // Independent rotation check: pdf.js's own viewport must show page 2's text where
+  // the layout put it (fallback band: 7% from the displayed left/top edges).
+  const pg2 = await out.getPage(2);
+  const item2 = (await pg2.getTextContent()).items.find((i: any) => i.str) as any;
+  const [vx, vy] = pg2.getViewport({ scale: 1 }).convertToViewportPoint(item2.transform[4], item2.transform[5]);
+  const rotOk = Math.abs(vx - 0.07 * H) < 1 && vy > 0.07 * W && vy < 0.07 * W + (0.86 * W) * 0.8;
+  const reloaded = await PDFDocument.load(res.bytes!);
+  assert(
+    t1 === L1 + L2 + L3 &&
+      t2 === L1 &&
+      t3.includes('Existing digital') && !t3.includes(L1) &&
+      JSON.stringify(ocrCalls) === '[1,2]' &&
+      res.pages.map((p) => p.status).join() === 'OCR,OCR,HAS_TEXT' &&
+      res.report!.droppedChars === 0 &&
+      reloaded.getPage(1).getRotation().angle === 90 &&
+      rotOk,
+    'Phase 3: searchable PDF round-trips exact Tamil Unicode (incl. pre-base vowels) via pdf.js, skips text pages, keeps rotation',
+    JSON.stringify({ t1, t2, t3, ocrCalls, vx, vy, pages: res.pages })
+  );
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 20: Phase 3 word-level positions & Tamil voice-over helpers
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 20: Searchable word positions & Tamil voice-over ---');
+await (async () => {
+  const { alignLinesToBands, placeWords, layoutPage } = await import('./src/searchable/textLayerLayout');
+  const { chunkForSpeech, pickTamilVoice } = await import('./src/lib/tamilSpeech');
+  const band = (top: number, left: number, right: number, words?: Array<[number, number]>) => ({
+    top, bottom: top + 20, left, right, words: words?.map(([l, r]) => ({ left: l, right: r })),
+  });
+  const x = (n: number) => 'அ'.repeat(n);
+
+  // A short page-number band between text lines must be skipped, not consume a line.
+  const bands = [band(40, 20, 180), band(80, 95, 105), band(120, 20, 160), band(160, 20, 120)];
+  const al = alignLinesToBands([x(32), x(28), x(20)], bands);
+  // Two lines sharing one tall band are stacked.
+  const tall = { top: 40, bottom: 90, left: 0, right: 200 };
+  const stackedAll = layoutPage({ lines: [x(10), x(10), x(10), x(10)], bands: [band(10, 0, 100), tall, band(120, 0, 100)], imageWidth: 200, imageHeight: 200, pageWidth: 200, pageHeight: 200 });
+  const stacked = stackedAll.slice(1, 3);
+  assert(
+    al.length === 3 &&
+      al.map((a) => a.band.top).join() === '40,120,160' &&
+      stackedAll.length === 4 && stacked[0].baseline > stacked[1].baseline && stacked[0].x === stacked[1].x,
+    'Phase 3: DP line↔band alignment skips noise bands and stacks two lines sharing a tall band',
+    JSON.stringify({ al: al.map((a) => [a.lines, a.band.top]), stacked })
+  );
+
+  // Words snap to ink segments when counts match; otherwise map monotonically inside the band.
+  const b3 = band(0, 10, 190, [[10, 60], [80, 120], [140, 190]]);
+  const snap = placeWords('அரசு ஆணை எண்', b3);
+  const prop = placeWords('அ ஆ இ ஈ', b3);
+  assert(
+    snap.map((w) => `${w.left}-${w.right}`).join() === '10-80,80-140,140-190' &&
+      snap.map((w) => w.text).join('') === 'அரசு ஆணை எண்' &&
+      prop.length === 4 && prop.every((w, i) => w.left >= 10 && w.right <= 190 && (i === 0 || w.left >= prop[i - 1].left)),
+    'Phase 3: words are placed on their own ink segments, text (with spaces) preserved exactly',
+    JSON.stringify({ snap, prop })
+  );
+
+  const long = ('தமிழ்நாடு அரசு ஆணை. ').repeat(30);
+  const chunks = chunkForSpeech(long, 180);
+  const voices = [
+    { lang: 'en-US', name: 'Google US English', localService: false },
+    { lang: 'ta-LK', name: 'Tamil Sri Lanka', localService: true },
+    { lang: 'ta-IN', name: 'Microsoft Valluvar', localService: true },
+  ];
+  assert(
+    chunks.length > 1 &&
+      chunks.every((c) => c.length <= 180) &&
+      chunks.join(' ') === long.replace(/\s+/g, ' ').trim() &&
+      pickTamilVoice(voices)?.lang === 'ta-IN' &&
+      pickTamilVoice([voices[0]]) === undefined,
+    'Voice-over: long Tamil text is chunked losslessly and a ta-IN voice is chosen (none → reported, never an English voice)',
+    JSON.stringify({ n: chunks.length, lens: chunks.map((c) => c.length) })
+  );
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 21: Reply letter "Save as" (Word / PDF / JPEG / Excel)
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 21: Reply letter Save as ---');
+await (async () => {
+  const { layoutLetterPages, wrapText, A4_150DPI } = await import('./src/lib/letterLayout');
+  const { exportReplyLetter } = await import('./src/lib/letterExport');
+  const { buildOfflineReturnLetterDraft } = await import('./src/lib/replyLetterGenerator');
+  const { runDeterministicOfflineOcr } = await import('./src/lib/clientOcrEngine');
+  const { SAMPLE_DOCUMENTS } = await import('./src/lib/sampleDocuments');
+
+  const go = SAMPLE_DOCUMENTS.find((s) => s.id === 'sample-tn-go-1986')!;
+  const src = runDeterministicOfflineOcr(go.rawText!, 'UNICODE', go.title);
+  const draft = buildOfflineReturnLetterDraft(src, { stance: 'ACKNOWLEDGE_REVIEW', language: 'TAMIL' });
+  // Fixed-width fake measure: 0.6 em per code point (bold 0.65).
+  const measure = (t: string, px: number, bold: boolean) => [...t].length * px * (bold ? 0.65 : 0.6);
+  const letter = runDeterministicOfflineOcr(draft.bodyText, 'UNICODE', draft.title);
+  const pages = layoutLetterPages(letter, measure);
+  const all = pages.flat();
+  const contentW = A4_150DPI.width - 2 * A4_150DPI.margin;
+  const words = (s: string) => s.replace(/\*\*/g, '').split(/\s+/).filter(Boolean);
+  const srcWords = letter.lines.flatMap((l) => words(l.tamilText));
+  const outWords = all.flatMap((l) => words(l.text));
+  const inBounds = all.every(
+    (l) => l.x >= A4_150DPI.margin - 0.5 && l.x + l.width <= A4_150DPI.width - A4_150DPI.margin + 0.5 && l.y <= A4_150DPI.height - A4_150DPI.margin
+  );
+  const sig = letter.lines.find((l) => l.type === 'SIGNATURE');
+  const sigLine = sig && all.find((l) => l.text === sig.tamilText.trim());
+  const long = Array(400).fill('அரசாணை').join(' ');
+  const longPages = layoutLetterPages({ ...letter, lines: [{ ...letter.lines[0], type: 'PARAGRAPH', tamilText: long }] }, measure);
+
+  assert(
+    all.length > 0 &&
+      JSON.stringify(outWords) === JSON.stringify(srcWords) &&
+      inBounds &&
+      (!sigLine || Math.abs(sigLine.x + sigLine.width - (A4_150DPI.width - A4_150DPI.margin)) < 0.5) &&
+      longPages.length > 1 &&
+      wrapText(long, contentW, (s) => [...s].length * 15).every((l) => [...l].length * 15 <= contentW),
+    'Reply letter page layout keeps every word in order, stays inside margins, right-aligns the signature and paginates long letters',
+    JSON.stringify({ pages: pages.length, lines: all.length, srcWords: srcWords.length, outWords: outWords.length, longPages: longPages.length })
+  );
+
+  const JSZip = (await import('jszip')).default;
+  const docx = await exportReplyLetter(draft, 'docx');
+  const xlsx = await exportReplyLetter(draft, 'xlsx');
+  const docXml = await (await JSZip.loadAsync(await docx.blob.arrayBuffer())).file('word/document.xml')!.async('string');
+  const xlZip = await JSZip.loadAsync(await xlsx.blob.arrayBuffer());
+  const shared = (await xlZip.file('xl/sharedStrings.xml')?.async('string')) ?? (await xlZip.file('xl/worksheets/sheet1.xml')!.async('string'));
+  const firstLine = letter.lines.find((l) => l.tamilText.trim())!.tamilText.trim();
+  assert(
+    docx.filename.endsWith('.docx') && xlsx.filename.endsWith('.xlsx') &&
+      docXml.includes(firstLine) && shared.includes(firstLine) &&
+      !docXml.includes('Tamil Unicode Export'),
+    'Reply letter Save as Word and Excel produce real files containing the letter text (no export banner header)',
+    `docx=${docx.filename} xlsx=${xlsx.filename}`
+  );
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 22: Department model reply letter (device-only)
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 22: Department model reply letter ---');
+await (async () => {
+  const { docxXmlToText, fillModelLetter, readModelLetterFile, normaliseModelText } = await import('./src/lib/modelLetter');
+  const PORUL = 'பொருள்';
+  const PARVAI = 'பார்வை';
+  const PERUNAR = 'பெறுநர்';
+  const NAAL = 'நாள்';
+  const NKEN = 'ந.க.எண்';
+
+  const xml =
+    '<w:document><w:body><w:p><w:pPr/><w:r><w:t>A</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve"> B &amp; C</w:t></w:r></w:p>' +
+    '<w:p/><w:p><w:r><w:t>D</w:t></w:r><w:del><w:r><w:t>GONE</w:t></w:r></w:del></w:p></w:body></w:document>';
+  const parsed = docxXmlToText(xml);
+  assert(parsed === 'A\t B & C\n\nD', 'Model letter: .docx paragraphs, tabs and entities read; tracked deletions dropped', JSON.stringify(parsed));
+
+  const model = [
+    'From:', 'District Officer', '',
+    PERUNAR, 'Old Name', 'Old Town', '',
+    `${NKEN}: 1/2020    ${NAAL}: 01.01.2020`, '',
+    `${PORUL}: old subject`, `${PARVAI}: old ref`, '',
+    'Department wording about {{subject}} stays ____.', '',
+    'Yours faithfully,',
+  ].join('\n');
+  const brief = {
+    originalSender: 'Applicant A, Chennai', originalRecipient: 'Officer', referenceNumber: 'R-77',
+    letterDate: '02.01.2026', subject: 'S-NEW', referenceLine: '', coreRequestSummary: 'S-NEW',
+  };
+  const fill = fillModelLetter(model, brief, { replyRefNumber: `${NKEN}. 99/2026`, replyFromDesignation: 'DO' });
+  const out = fill.bodyText.split('\n');
+  const today = new Date().toLocaleDateString('en-IN');
+  assert(
+    out.includes(`${PORUL}: S-NEW`) &&
+      out.some((l) => l.startsWith(`${PARVAI}: `) && l.includes('R-77') && l.includes('02.01.2026')) &&
+      out.some((l) => l.startsWith(`${NKEN}: 99/2026`) && l.includes(`${NAAL}: ${today}`)),
+    'Model letter: subject / reference / our ref no / date lines filled from the incoming letter',
+    fill.bodyText
+  );
+  assert(
+    out.includes('Applicant A') && out.includes('Chennai') && !fill.bodyText.includes('Old Name') &&
+      fill.bodyText.includes('From:\nDistrict Officer') && fill.bodyText.includes('Department wording about S-NEW stays ____.') &&
+      fill.blanksLeft === 1,
+    'Model letter: recipient block replaced, department wording kept, placeholders filled, blanks counted',
+    `blanks=${fill.blanksLeft} filled=${fill.filled.join(',')}`
+  );
+
+  const zip = new JSZip();
+  zip.file('word/document.xml', `<w:document><w:body><w:p><w:r><w:t>${PORUL}: x</w:t></w:r></w:p><w:p><w:r><w:t>Body text of the department model letter.</w:t></w:r></w:p></w:body></w:document>`);
+  const docxBuf = await zip.generateAsync({ type: 'uint8array' });
+  const ml = await readModelLetterFile(new File([docxBuf], 'model.docx'));
+  let rejected = '';
+  try {
+    await readModelLetterFile(new File([new Uint8Array([137, 80, 78, 71])], 'scan.png', { type: 'image/png' }));
+  } catch (e: any) {
+    rejected = e?.message || 'rejected';
+  }
+  assert(
+    ml.text.includes('Body text of the department model letter.') &&
+      normaliseModelText(`${PORUL}: x\n{{subject}} - standard paragraph. The matter is examined.`).endsWith('{{subject}} - standard paragraph. The matter is examined.'),
+    'Model letter: English lines in a Unicode Tamil model are not legacy-converted'
+  );
+  assert(ml.text.startsWith(`${PORUL}: x`) && rejected !== '','Model letter: .docx read on device; images refused (would need cloud OCR)', rejected);
+
+  const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const modSrc = strip(readFileSync('./src/lib/modelLetter.ts', 'utf8'));
+  const wsSrc = readFileSync('./src/components/ReplyLetterWorkspace.tsx', 'utf8');
+  const forbidden = /fetch\s*\(|localStorage|sessionStorage|indexedDB|XMLHttpRequest|gemini|androidBridge|sendBeacon/i;
+  const branch = wsSrc.slice(wsSrc.indexOf('if (modelLetter) {'), wsSrc.indexOf('} else {', wsSrc.indexOf('if (modelLetter) {')));
+  assert(
+    !forbidden.test(modSrc) && !/localStorage|sessionStorage/.test(wsSrc) &&
+      branch.includes('fillModelLetter') && branch.includes('discardModelLetter()') && !branch.includes('generateReturnLetterDraft'),
+    'Model letter privacy: no network/storage in the module; filled offline and discarded right after the reply is created'
+  );
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 23: Voice typing (dictation) in address / subject fields
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 23: Voice typing ---');
+await (async () => {
+  const { insertDictated } = await import('./src/lib/dictation');
+  const CHENNAI = 'சென்னை';
+  const MADURAI = 'மதுரை';
+  const appended = insertDictated('Collector', CHENNAI, [9, 9]);
+  const corrected = insertDictated(`Collector, ${MADURAI} district`, ` ${CHENNAI} `, [11, 11 + MADURAI.length]);
+  const intoEmpty = insertDictated('', 'Hello', [0, 0]);
+  const midLine = insertDictated('AB', 'x', [1, 1]);
+  assert(
+    appended.text === `Collector ${CHENNAI}` &&
+      corrected.text === `Collector, ${CHENNAI} district` &&
+      corrected.caret === 11 + CHENNAI.length &&
+      intoEmpty.text === 'Hello' &&
+      midLine.text === 'A x B',
+    'Dictation: appends at the cursor, replaces a selected word (voice correction), spaces words apart',
+    JSON.stringify([appended.text, corrected.text, midLine.text])
+  );
+
+  const res = runDeterministicOfflineOcr('Test letter\n\nFrom: A\nSubject: X', 'UNICODE', 'letter');
+  const d = buildOfflineReturnLetterDraft(res, {
+    stance: 'APPROVE', language: 'ENGLISH',
+    replyFromDesignation: 'District Collector\nCollectorate\nChennai 600001', replyRefNumber: 'R/1',
+  });
+  const tail = d.bodyText.trim().split('\n').pop();
+  assert(
+    d.bodyText.includes('District Collector\nCollectorate\nChennai 600001') && tail === 'District Collector',
+    'Multi-line sender address goes in From:, its first line signs the letter',
+    tail
+  );
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 24: Exact PDF layout (Word / Excel) and the department model-letter template
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 24: Exact layout & model template ---');
+await (async () => {
+  const { visualToLogical } = await import('./src/lib/visualTamilOrder');
+  const { repairMixedLegacyArtifacts } = await import('./src/lib/legacyConverters');
+  const { applyGlyphFixes } = await import('./src/lib/toUnicodeRepair');
+  const { toLetterPage, toLetterPages, letterPagesToText, usableLayout } = await import('./src/lib/layoutModel');
+  const { buildLayoutDocument } = await import('./src/lib/layoutDocx');
+  const { buildLayoutWorkbook } = await import('./src/lib/layoutXlsx');
+  const { buildModelTemplate, applyReplyToTemplate } = await import('./src/lib/modelTemplate');
+  const { Packer } = await import('docx');
+  const XLSXmod: any = await import('xlsx-js-style');
+  const XL = XLSXmod.default ?? XLSXmod;
+
+  // Visual-order PDFs: the prebase vowel sign is drawn before its consonant (தைலைம → தலைமை).
+  const THA = '\u0BA4', LA = '\u0BB2', MA = '\u0BAE', AI = '\u0BC8', E = '\u0BC6', SA = '\u0B9A';
+  const fixed = visualToLogical(THA + AI + LA + AI + MA) + ' ' + visualToLogical(E + SA);
+  // TN-Govt legacy slot "}" = டி inside a reference number ("009959/}(3)").
+  const NKEN = '\u0BA8.\u0B95.\u0B8E\u0BA3\u0BCD.';
+  // (In these PDFs the line also carries other legacy glyph codes, e.g. \u0096\u00D8.)
+  const rc = repairMixedLegacyArtifacts(`${NKEN} 009959/}(3) /2026 \u0096\u00D8`);
+  // Broken ToUnicode labels are swapped glyph by glyph for the font's own letters.
+  const items = [{ str: 'AB C' }];
+  applyGlyphFixes(items, [{ wrong: 'A', right: 'X' }, { wrong: 'B', right: 'B' }, { wrong: 'C', right: 'Y' }]);
+  assert(
+    fixed === `${THA}${LA}${AI}${MA}${AI} ${SA}${E}` && rc.includes('/\u0B9F\u0BBF(3)') && items[0].str === 'XB Y',
+    'Tamil order repairs: visual-order prebase signs, legacy slot in a reference number, ToUnicode glyph swap',
+    JSON.stringify([fixed, rc, items[0].str])
+  );
+
+  // Word: page size from the PDF, hanging label block, no tab stop on the hanging position.
+  const line = (top: number, segs: Array<[number, number, string]>, size = 11) => ({
+    kind: 'line' as const, top, bottom: top + size, x0: segs[0][0], x1: segs[segs.length - 1][1], size, bold: false,
+    segs: segs.map(([x0, x1, text]) => ({ x0, x1, text })),
+  });
+  const PORUL = '\u0BAA\u0BCA\u0BB0\u0BC1\u0BB3\u0BCD';
+  const page = { width: 595.3, height: 841.9, items: [
+    line(100, [[111, 150, PORUL], [188, 540, 'first line of a long subject that fills the line']]),
+    line(118, [[188, 540, 'second line continues the subject block right here']]),
+    line(136, [[188, 400, 'last line.']]),
+    line(200, [[86, 540, 'A body paragraph line that runs to the right margin.']]),
+  ] };
+  const lp = toLetterPage(page);
+  const xml = await (await import('jszip')).default
+    .loadAsync(await Packer.toBuffer(buildLayoutDocument([lp], { font: 'TAU-Marutham', keepLineBreaks: true })))
+    .then((z: any) => z.file('word/document.xml').async('string'));
+  const ind = xml.match(/<w:ind w:left="(\d+)"[^>]*w:hanging="(\d+)"/);
+  const tabAtLeft = ind ? xml.includes(`w:pos="${ind[1]}"`) : true;
+  assert(
+    lp.blocks.length === 2 && (lp.blocks[0] as any).lines === 3 && /<w:pgSz w:w="11906" w:h="16838"/.test(xml) && !!ind && !tabAtLeft,
+    'Exact-layout Word: PDF page size, wrapped lines regrouped, hanging பொருள் block without a duplicate tab stop',
+    JSON.stringify({ blocks: lp.blocks.length, ind: ind?.slice(1), tabAtLeft })
+  );
+
+  // Excel: the same ruled table on two pages → one sheet, header once, every data row.
+  const cell = (r: number, c: number, text: string, cs = 1) => ({ r, c, rs: 1, cs, text });
+  const tbl = (cells: any[], rows: number) => ({ kind: 'table' as const, top: 50, bottom: 50 + rows * 20, x0: 50, x1: 350, colX: [50, 100, 250, 350], rowY: Array.from({ length: rows + 1 }, (_, i) => 50 + i * 20), cells });
+  const wb = buildLayoutWorkbook({ pages: [
+    { width: 595, height: 842, items: [tbl([cell(0, 0, 'LIST', 3), cell(1, 0, 'No'), cell(1, 1, 'Name'), cell(1, 2, 'Place'), cell(2, 0, '1'), cell(2, 1, 'A'), cell(2, 2, 'X'), cell(3, 0, '2'), cell(3, 1, 'B'), cell(3, 2, 'Y')], 4)] },
+    { width: 595, height: 842, items: [tbl([cell(0, 0, 'No'), cell(0, 1, 'Name'), cell(0, 2, 'Place'), cell(1, 0, '3'), cell(1, 1, 'C'), cell(1, 2, 'Z')], 2)] },
+  ] });
+  const aoa: string[][] = XL.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+  assert(
+    wb.SheetNames.length === 1 && aoa.length === 5 && aoa.filter((r) => r[0] === 'No').length === 1 && aoa.map((r) => r[0]).join(',') === 'LIST,No,1,2,3',
+    'Exact-layout Excel: a table repeated with the same header on each page is consolidated on one sheet',
+    JSON.stringify(aoa)
+  );
+
+  // Exact layout is used only while the text is unedited and when it holds the data tables.
+  const layout = { pages: [page], textSignature: 'T' };
+  const ok = usableLayout({ pdfLayout: layout, fullUnicodeText: 'T', tables: [{ headers: [1, 2], rows: [[1, 2]] }] });
+  const edited = usableLayout({ pdfLayout: layout, fullUnicodeText: 'T edited' });
+  const unruled = usableLayout({ pdfLayout: layout, fullUnicodeText: 'T', tables: [{ headers: [1, 2, 3], rows: [[1, 2, 3]] }] });
+  assert(!!ok && !edited && !unruled, 'Exact layout only for unedited text and when it captured the data tables');
+
+  // Department model letter (digital PDF) as an exact-format template: only values + reply body change.
+  const PAARVAI = '\u0BAA\u0BBE\u0BB0\u0BCD\u0BB5\u0BC8';
+  const NAAL = '\u0BA8\u0BBE\u0BB3\u0BCD';
+  const PERUNAR = '\u0BAA\u0BC6\u0BB1\u0BC1\u0BA8\u0BB0\u0BCD';
+  const INAIPPU = '\u0B87\u0BA3\u0BC8\u0BAA\u0BCD\u0BAA\u0BC1';
+  const model = toLetterPages({ pages: [{ width: 595.3, height: 841.9, items: [
+    line(60, [[86, 200, `${NKEN} 8919/A3/2026`]]),
+    line(78, [[86, 180, `${NAAL}. 05.11.2026`]]),
+    line(110, [[111, 150, PORUL], [188, 400, 'Old subject words']]),
+    line(140, [[113, 150, PAARVAI], [169, 176, '1.'], [188, 400, 'Old ref one']]),
+    line(159, [[169, 176, '2.'], [188, 400, 'Old ref two']]),
+    line(190, [[300, 330, '*****']]),
+    line(215, [[150, 540, 'MODEL BODY SECRET first line of the model body text']]),
+    line(233, [[86, 540, 'continuation of the model body text across the page width']]),
+    line(251, [[86, 300, 'end of model body.']]),
+    line(280, [[86, 300, `${INAIPPU}: letters`]]),
+    line(300, [[380, 470, 'Officer']]),
+    line(340, [[86, 130, PERUNAR]]),
+    line(358, [[117, 250, 'Old addr 1']]),
+    line(376, [[117, 250, 'Old addr 2']]),
+  ] }] });
+  const t = buildModelTemplate(model, { subject: 'New subject', refCite: 'Your letter 45', replyRef: '1234/B/2026', date: '06.12.2026', recipient: ['HM', 'GHS School', 'Town'] });
+  const out = t ? letterPagesToText(applyReplyToTemplate(t, 'Reply para one.\n\nReply para two.')) : '';
+  const has = (s: string) => out.includes(s);
+  assert(
+    !!t && t.filled.length === 5 &&
+      ['New subject', 'Your letter 45', '1234/B/2026', '06.12.2026', 'Reply para one.', 'Reply para two.', 'HM', 'Town', 'Officer', INAIPPU].every(has) &&
+      !['MODEL BODY SECRET', 'Old ref two', 'Old addr 1', 'Old subject'].some(has) &&
+      out.indexOf('Reply para two.') < out.indexOf(INAIPPU),
+    'Model letter template: model format kept, header values and பெறுநர் filled, only the body replaced by the reply',
+    JSON.stringify({ filled: t?.filled, out })
+  );
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 25: Tamil keyboards (Tamil99 / phonetic) and the official phrase bank
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 25: Tamil keyboards & phrases ---');
+await (async () => {
+  const { tamil99Key, tamil99Start, phoneticToTamil } = await import('./src/lib/tamilKeyboard');
+  const { OFFICIAL_PHRASES } = await import('./src/lib/officialPhrases');
+  const type99 = (keys: string) => {
+    let st = tamil99Start();
+    let out = '';
+    for (const k of keys) {
+      const r = tamil99Key(k, st);
+      if (!r) { out += k; st = tamil99Start(); continue; }
+      out += r.insert;
+      st = r.state;
+    }
+    return out;
+  };
+  const t99 = [type99('hq'), type99('hh'), type99(';l'), type99('hf'), type99('a'), type99('lrkr')];
+  assert(
+    JSON.stringify(t99) === JSON.stringify(['\u0B95\u0BBE', '\u0B95\u0BCD\u0B95', '\u0BA8\u0BCD\u0BA4', '\u0B95\u0BCD', '\u0B85', '\u0BA4\u0BC8\u0BAE\u0BC8']),
+    'Tamil99: vowel key after a consonant gives the sign; doubled consonant and nasal pairs get the pulli; f = pulli',
+    JSON.stringify(t99)
+  );
+  const ph = ['ammaa', 'thalaimai', 'nandri', 'aasiriyar'].map(phoneticToTamil);
+  assert(
+    JSON.stringify(ph) === JSON.stringify([
+      '\u0B85\u0BAE\u0BCD\u0BAE\u0BBE',
+      '\u0BA4\u0BB2\u0BC8\u0BAE\u0BC8',
+      '\u0BA8\u0BA9\u0BCD\u0BB1\u0BBF',
+      '\u0B86\u0B9A\u0BBF\u0BB0\u0BBF\u0BAF\u0BB0\u0BCD',
+    ]),
+    'Phonetic typing: ammaa, thalaimai, nandri, aasiriyar become Tamil words',
+    JSON.stringify(ph)
+  );
+  assert(
+    OFFICIAL_PHRASES.length >= 4 && OFFICIAL_PHRASES.every((g) => g.phrases.length > 0 && g.phrases.every((p) => /[\u0B80-\u0BFF]/.test(p))),
+    'Official phrase bank: every group has Tamil phrases'
   );
 })();
 

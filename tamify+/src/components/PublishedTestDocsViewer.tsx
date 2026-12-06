@@ -107,17 +107,17 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
   };
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto text-[#D1D5DB]">
+    <div className="space-y-8 max-w-7xl mx-auto text-ink-2">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="bg-[#0A0B0E] border-2 border-[#00FF66] text-[#00FF66] p-4 font-mono text-xs font-bold uppercase tracking-wider flex items-center justify-between shadow-2xl animate-fade-in">
+        <div className="bg-surface-2 border-2 border-success text-success p-4 font-mono text-xs font-bold uppercase tracking-wider flex items-center justify-between shadow-2xl animate-fade-in">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-[#00FF66]" />
+            <CheckCircle2 className="w-5 h-5 text-success" />
             <span>{toastMessage}</span>
           </div>
           <button
             onClick={() => setToastMessage(null)}
-            className="text-gray-400 hover:text-white p-1"
+            className="text-muted hover:text-ink p-1"
           >
             ✕
           </button>
@@ -125,22 +125,22 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
       )}
 
       {/* Main Banner Card */}
-      <div className="bg-[#12141A] border border-white/10 p-6 sm:p-8 shadow-2xl">
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between pb-6 border-b border-white/10 gap-6">
+      <div className="bg-surface border border-line p-6 sm:p-8 shadow-2xl">
+        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between pb-6 border-b border-line gap-6">
           <div>
             <div className="flex items-center gap-2 mb-1.5">
-              <span className="text-[10px] font-mono font-bold text-[#00FF66] uppercase tracking-[0.2em] bg-[#00FF66]/10 px-2.5 py-0.5 border border-[#00FF66]/30">
+              <span className="text-[10px] font-mono font-bold text-success uppercase tracking-[0.2em] bg-success/10 px-2.5 py-0.5 border border-success/30">
                 OFFICIAL PUBLISHED BENCHMARK
               </span>
-              <span className="text-gray-500">•</span>
-              <span className="text-[10px] font-mono font-bold text-[#FFB800] uppercase">
+              <span className="text-muted">•</span>
+              <span className="text-[10px] font-mono font-bold text-primary uppercase">
                 TEST PDFS & TAU-MARUTHAM RESULT DOCXS
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-white uppercase tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-black text-ink uppercase tracking-tight">
               வெளியிடப்பட்ட சோதனைக் கோப்புகள் & முடிவுகள் (PUBLISHED TEST DATASETS)
             </h1>
-            <p className="text-xs sm:text-sm text-gray-400 mt-1 max-w-3xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-muted mt-1 max-w-3xl leading-relaxed">
               தமிழ்நாடு அரசு தலைமைச் செயலக அரசாணை, பத்திரப்பதிவு கிரயப் பத்திரம், அரசு அரசிதழ், பாமினி ஆவணம் மற்றும் தொல்காப்பிய உரையின் <strong>அசல் சோதனை PDF (Test PDF)</strong> மற்றும் <strong>TAU-Marutham எழுத்துருவில் உருவான முடிவுகள் (Result DOCX)</strong> ஆகியவற்றை நேரடியாகப் பதிவிறக்கலாம்.
             </p>
           </div>
@@ -151,7 +151,7 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
               id="btn-download-complete-test-suite"
               disabled={isDownloadingZip}
               onClick={handleDownloadCompleteSuite}
-              className="w-full sm:w-auto bg-[#00FF66] hover:bg-[#00e65c] active:scale-95 text-black font-black px-6 py-3.5 text-xs uppercase tracking-wider flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xl shadow-[#00FF66]/20"
+              className="w-full sm:w-auto bg-success hover:bg-success-hover active:scale-95 text-on-primary font-black px-6 py-3.5 text-xs uppercase tracking-wider flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-xl shadow-success/20"
             >
               {isDownloadingZip ? (
                 <>
@@ -160,7 +160,7 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
                 </>
               ) : (
                 <>
-                  <FolderArchive className="w-4 h-4 text-black" />
+                  <FolderArchive className="w-4 h-4 text-on-primary" />
                   <span>அனைத்து PDF + DOCX தொகுப்பையும் ZIP ஆகப் பதிவிறக்கு (DOWNLOAD ALL)</span>
                 </>
               )}
@@ -170,34 +170,34 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
 
         {/* Telemetry Stats Strip */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-6">
-          <div className="bg-[#0A0B0E] p-3.5 border border-white/10">
-            <span className="text-[10px] font-mono font-bold text-gray-400 uppercase tracking-widest block">
+          <div className="bg-surface-2 p-3.5 border border-line">
+            <span className="text-[10px] font-mono font-bold text-muted uppercase tracking-widest block">
               PUBLISHED SPECIMENS
             </span>
-            <span className="text-xl font-black text-white font-mono mt-1 block">
+            <span className="text-xl font-black text-ink font-mono mt-1 block">
               5 BENCHMARKS
             </span>
           </div>
 
-          <div className="bg-[#0A0B0E] p-3.5 border border-white/10">
-            <span className="text-[10px] font-mono font-bold text-[#00FF66] uppercase tracking-widest block">
+          <div className="bg-surface-2 p-3.5 border border-line">
+            <span className="text-[10px] font-mono font-bold text-success uppercase tracking-widest block">
               AVG OCR ACCURACY
             </span>
-            <span className="text-xl font-black text-[#00FF66] font-mono mt-1 block">
+            <span className="text-xl font-black text-success font-mono mt-1 block">
               99.38%
             </span>
           </div>
 
-          <div className="bg-[#0A0B0E] p-3.5 border border-white/10">
-            <span className="text-[10px] font-mono font-bold text-[#FFB800] uppercase tracking-widest block">
+          <div className="bg-surface-2 p-3.5 border border-line">
+            <span className="text-[10px] font-mono font-bold text-primary uppercase tracking-widest block">
               OUTPUT FONT
             </span>
-            <span className="text-xl font-black text-[#FFB800] font-mono mt-1 block">
+            <span className="text-xl font-black text-primary font-mono mt-1 block">
               TAU-MARUTHAM (மருதம்)
             </span>
           </div>
 
-          <div className="bg-[#0A0B0E] p-3.5 border border-white/10">
+          <div className="bg-surface-2 p-3.5 border border-line">
             <span className="text-[10px] font-mono font-bold text-cyan-400 uppercase tracking-widest block">
               FORMATS INCLUDED
             </span>
@@ -218,27 +218,27 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
               onClick={() => setSelectedItem(item)}
               className={`p-4 text-left transition-all border cursor-pointer flex flex-col justify-between ${
                 isSelected
-                  ? 'bg-[#12141A] border-[#FFB800] shadow-lg shadow-[#FFB800]/10'
-                  : 'bg-[#0A0B0E] border-white/10 hover:border-white/25 hover:bg-[#12141A]'
+                  ? 'bg-surface border-primary shadow-lg shadow-primary/10'
+                  : 'bg-surface-2 border-line hover:border-line-strong hover:bg-surface'
               }`}
             >
               <div>
                 <div className="flex items-center justify-between text-[10px] font-mono font-bold mb-2">
-                  <span className={isSelected ? 'text-[#FFB800]' : 'text-gray-400'}>
+                  <span className={isSelected ? 'text-primary' : 'text-muted'}>
                     SPECIMEN 0{idx + 1}
                   </span>
-                  <span className="bg-white/10 text-white px-1.5 py-0.2">
+                  <span className="bg-ink/[0.06] text-ink px-1.5 py-0.2">
                     {item.sample.year}
                   </span>
                 </div>
-                <h4 className="text-xs font-black text-white uppercase tracking-tight line-clamp-2">
+                <h4 className="text-xs font-black text-ink uppercase tracking-tight line-clamp-2">
                   {item.sample.tamilTitle}
                 </h4>
               </div>
 
-              <div className="mt-4 pt-2 border-t border-white/10 flex items-center justify-between text-[10px] font-mono">
-                <span className="text-[#00FF66] font-bold">{item.accuracyScore}% MATCH</span>
-                <span className="text-gray-400">{item.linesCount} lines</span>
+              <div className="mt-4 pt-2 border-t border-line flex items-center justify-between text-[10px] font-mono">
+                <span className="text-success font-bold">{item.accuracyScore}% MATCH</span>
+                <span className="text-muted">{item.linesCount} lines</span>
               </div>
             </button>
           );
@@ -246,21 +246,21 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
       </div>
 
       {/* Selected Specimen Deep Dive: Side-by-Side Test PDF vs Result DOCX */}
-      <div className="bg-[#12141A] border border-white/10 p-6 sm:p-8 shadow-2xl space-y-6">
+      <div className="bg-surface border border-line p-6 sm:p-8 shadow-2xl space-y-6">
         {/* Specimen Header & Download Actions */}
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between pb-6 border-b border-white/10 gap-4">
+        <div className="flex flex-col md:flex-row items-start md:items-center justify-between pb-6 border-b border-line gap-4">
           <div>
-            <div className="flex items-center gap-2 mb-1 text-[11px] font-mono font-bold text-[#FFB800] uppercase">
+            <div className="flex items-center gap-2 mb-1 text-[11px] font-mono font-bold text-primary uppercase">
               <span>{selectedItem.sample.category}</span>
               <span>•</span>
               <span>SOURCE: {selectedItem.sample.sourceType}</span>
               <span>•</span>
               <span>ACCURACY: {selectedItem.accuracyScore}%</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black text-white uppercase tracking-tight">
+            <h2 className="text-xl sm:text-2xl font-black text-ink uppercase tracking-tight">
               {selectedItem.sample.tamilTitle}
             </h2>
-            <p className="text-xs text-gray-400 mt-1 max-w-2xl font-normal">
+            <p className="text-xs text-muted mt-1 max-w-2xl font-normal">
               {selectedItem.sample.description}
             </p>
           </div>
@@ -272,7 +272,7 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
               id="btn-download-test-pdf-active"
               disabled={downloadingItemKey === `pdf-${selectedItem.sample.id}`}
               onClick={() => handleDownloadTestPdf(selectedItem)}
-              className="bg-[#0A0B0E] hover:bg-white/10 text-white border border-white/20 font-bold px-4 py-2.5 text-xs uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-sm"
+              className="bg-surface-2 hover:bg-ink/[0.06] text-ink border border-line-strong font-bold px-4 py-2.5 text-xs uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-sm"
             >
               <FileText className="w-4 h-4 text-rose-400" />
               <span>
@@ -287,9 +287,9 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
               id="btn-download-result-docx-active"
               disabled={downloadingItemKey === `docx-${selectedItem.sample.id}`}
               onClick={() => handleDownloadResultDocx(selectedItem)}
-              className="bg-[#00FF66] hover:bg-[#00e65c] text-black font-black px-4 py-2.5 text-xs uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-md shadow-[#00FF66]/20"
+              className="bg-success hover:bg-success-hover text-on-primary font-black px-4 py-2.5 text-xs uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer shadow-md shadow-success/20"
             >
-              <Download className="w-4 h-4 text-black" />
+              <Download className="w-4 h-4 text-on-primary" />
               <span>
                 {downloadingItemKey === `docx-${selectedItem.sample.id}`
                   ? 'DOCX உருவாகிறது...'
@@ -304,9 +304,9 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
           {selectedItem.highlightFeatures.map((feat, i) => (
             <span
               key={i}
-              className="bg-[#0A0B0E] border border-white/10 text-gray-300 text-[11px] font-mono px-3 py-1 flex items-center gap-1.5"
+              className="bg-surface-2 border border-line text-ink-2 text-[11px] font-mono px-3 py-1 flex items-center gap-1.5"
             >
-              <Check className="w-3 h-3 text-[#00FF66]" />
+              <Check className="w-3 h-3 text-success" />
               <span>{feat}</span>
             </span>
           ))}
@@ -357,38 +357,38 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
           </div>
 
           {/* Column 2: Result DOCX Unicode (TAU-Marutham Font) View */}
-          <div className="bg-[#0A0B0E] border-2 border-[#00FF66]/30 p-6 flex flex-col justify-between min-h-[480px] text-gray-200">
+          <div className="bg-surface-2 border-2 border-success/30 p-6 flex flex-col justify-between min-h-[480px] text-ink">
             <div>
               {/* Header */}
-              <div className="flex items-center justify-between pb-4 border-b border-white/10 mb-4">
+              <div className="flex items-center justify-between pb-4 border-b border-line mb-4">
                 <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#00FF66] animate-pulse"></span>
-                  <span className="text-xs font-mono font-black text-[#00FF66] uppercase">
+                  <span className="w-2.5 h-2.5 rounded-full bg-success animate-pulse"></span>
+                  <span className="text-xs font-mono font-black text-success uppercase">
                     TAU-MARUTHAM UNICODE OUTPUT (.DOCX)
                   </span>
                 </div>
-                <span className="text-[10px] font-mono text-gray-400 bg-white/5 px-2 py-0.5 border border-white/10">
+                <span className="text-[10px] font-mono text-muted bg-ink/[0.04] px-2 py-0.5 border border-line">
                   FONT: TAU-MARUTHAM • 12PT
                 </span>
               </div>
 
               {/* Formatted Text Preview */}
               <div className="space-y-3 font-sans text-xs leading-relaxed max-h-[320px] overflow-y-auto pr-2">
-                <div className="bg-[#12141A] p-4 border border-white/10 space-y-2">
-                  <div className="text-center border-b border-white/10 pb-2">
-                    <h4 className="font-black text-sm text-[#FFB800]">
+                <div className="bg-surface p-4 border border-line space-y-2">
+                  <div className="text-center border-b border-line pb-2">
+                    <h4 className="font-black text-sm text-primary">
                       தமிழ்நாடு அரசு / GOVERNMENT OF TAMIL NADU
                     </h4>
-                    <p className="text-[11px] text-gray-400">
+                    <p className="text-[11px] text-muted">
                       தலைமைச் செயலகம், சென்னை-600009
                     </p>
                   </div>
 
-                  <p className="font-bold text-white text-xs">
+                  <p className="font-bold text-ink text-xs">
                     {selectedItem.sample.tamilTitle}
                   </p>
 
-                  <div className="text-gray-300 text-xs space-y-2 whitespace-pre-wrap">
+                  <div className="text-ink-2 text-xs space-y-2 whitespace-pre-wrap">
                     {selectedItem.sample.rawText}
                   </div>
                 </div>
@@ -396,13 +396,13 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
             </div>
 
             {/* Bottom Action Footer */}
-            <div className="pt-4 border-t border-white/10 mt-4 flex items-center justify-between text-xs font-mono">
-              <span className="text-[#00FF66] font-bold">
+            <div className="pt-4 border-t border-line mt-4 flex items-center justify-between text-xs font-mono">
+              <span className="text-success font-bold">
                 ✓ WORD COMPATIBLE • ZERO CORRUPTION
               </span>
               <button
                 onClick={() => handleDownloadResultDocx(selectedItem)}
-                className="text-[#00FF66] hover:text-[#00e65c] font-black underline cursor-pointer"
+                className="text-success hover:text-success-hover font-black underline cursor-pointer"
               >
                 Download Result DOCX (.docx) ↓
               </button>
@@ -412,16 +412,16 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
       </div>
 
       {/* Batch Processing CTA */}
-      <div className="bg-[#12141A] border border-white/10 p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div className="bg-surface border border-line p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-[#FFB800] text-black font-black flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 bg-primary text-on-primary font-black flex items-center justify-center shrink-0">
             <Layers className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm font-black text-white uppercase">
+            <h3 className="text-sm font-black text-ink uppercase">
               உங்கள் சொந்த ஆவணத் தொகுதியைச் செயலாக்க வேண்டுமா?
             </h3>
-            <p className="text-xs text-gray-400 font-mono">
+            <p className="text-xs text-muted font-mono">
               Process your own vintage Tamil scans, PDFs, and BAMINI texts in the parallel queue.
             </p>
           </div>
@@ -429,7 +429,7 @@ export const PublishedTestDocsViewer: React.FC<PublishedTestDocsViewerProps> = (
 
         <button
           onClick={onSwitchToBatch}
-          className="bg-[#FFB800] hover:bg-[#ffc833] text-black font-black px-5 py-2.5 text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer shrink-0"
+          className="bg-primary hover:bg-primary-hover text-on-primary font-black px-5 py-2.5 text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer shrink-0"
         >
           <span>தொகுதி செயலாக்கத்திற்குச் செல் (BATCH QUEUE)</span>
           <ArrowRight className="w-4 h-4" />

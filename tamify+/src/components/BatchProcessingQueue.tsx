@@ -185,6 +185,10 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
     }
   };
 
+  // Presentation only: the ZIP export becomes the main action once nothing is left to process.
+  const zipIsPrimary = completedCount > 0 && queuedCount + failedCount === 0 && !isProcessingBatch;
+  const processingCount = queue.filter((i) => i.status === 'PROCESSING').length;
+
   return (
     <div className="space-y-6">
       {/* Persistent Saved Output File Locator Banner */}
@@ -202,28 +206,35 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
       />
 
       {/* Batch Header Card */}
-      <div className="bg-[#12141A] border border-white/10 p-6 shadow-xl">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-white/10">
-          <div>
-            <h1 className="text-lg sm:text-xl font-black text-white uppercase tracking-wider flex items-center gap-2">
-              <FolderArchive className="w-5 h-5 text-[#00FF66]" />
-              <span>தொகுதி செயலாக்கம் (BATCH PROCESSING)</span>
-            </h1>
-            <p className="text-xs text-gray-400 mt-1">
-              பல ஆவணங்களை ஒரே நேரத்தில் பதிவேற்றி, தூய ஒருங்குறி TAU-Marutham DOCX ஆக மாற்றி ZIP கோப்பாக பதிவிறக்குக.
-            </p>
+      <section className="card p-5 sm:p-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-11 h-11 shrink-0 rounded-xl bg-primary-soft text-primary flex items-center justify-center">
+              <FolderArchive className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="eyebrow">Batch · DOCX → ZIP</p>
+              <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight mt-0.5">
+                <span>தொகுதி செயலாக்கம்</span>{' '}
+                <span className="text-muted font-normal text-base whitespace-nowrap">Batch processing</span>
+              </h1>
+              <p className="tamil text-sm text-ink-2 leading-relaxed mt-1 max-w-2xl">
+                பல ஆவணங்களை ஒரே நேரத்தில் பதிவேற்றி, தூய ஒருங்குறி TAU-Marutham DOCX ஆக மாற்றி ZIP கோப்பாக பதிவிறக்குக.
+              </p>
+            </div>
           </div>
 
           {/* Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-1 min-[480px]:grid-cols-2 md:flex md:flex-wrap items-center gap-2 shrink-0">
             {isProcessingBatch ? (
               <button
                 id="btn-pause-batch"
                 onClick={onPauseBatch}
-                className="bg-amber-500/20 text-[#FFB800] border border-[#FFB800]/50 px-4 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+                className="btn btn-secondary min-h-10"
               >
-                <Clock className="w-3.5 h-3.5 animate-spin" />
-                <span>நிறுத்து (PAUSE)</span>
+                <Clock className="w-4 h-4 animate-spin text-primary" />
+                <span>நிறுத்து</span>
+                <span className="text-muted font-normal">Pause</span>
               </button>
             ) : (
               <button
@@ -237,14 +248,11 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
                     autoStartOnDrop: false
                   })
                 }
-                className={`px-5 py-2 text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
-                  queuedCount === 0 && failedCount === 0
-                    ? 'bg-white/10 text-gray-500 cursor-not-allowed'
-                    : 'bg-[#FFB800] hover:bg-[#ffc833] text-black shadow-md'
-                }`}
+                className={`btn min-h-10 ${zipIsPrimary ? 'btn-secondary' : 'btn-primary'}`}
               >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>செயலாக்குக ({queuedCount + failedCount})</span>
+                <Play className="w-4 h-4 fill-current" />
+                <span>செயலாக்குக</span>
+                <span className="font-mono text-xs opacity-80">({queuedCount + failedCount})</span>
               </button>
             )}
 
@@ -252,142 +260,199 @@ export const BatchProcessingQueue: React.FC<BatchProcessingQueueProps> = ({
               id="btn-export-zip"
               disabled={completedCount === 0 || isExportingZip}
               onClick={handleExportZip}
-              className={`px-5 py-2 text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
-                completedCount === 0
-                  ? 'bg-white/10 text-gray-500 cursor-not-allowed'
-                  : 'bg-[#00FF66] hover:bg-[#00e65c] text-black shadow-md'
-              }`}
+              className={`btn min-h-10 ${zipIsPrimary ? 'btn-primary' : 'btn-secondary'}`}
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>{isExportingZip ? 'உருவாகிறது...' : `ZIP பதிவிறக்கு (${completedCount})`}</span>
+              <Download className="w-4 h-4" />
+              {isExportingZip ? (
+                <span>உருவாகிறது...</span>
+              ) : (
+                <>
+                  <span>ZIP பதிவிறக்கு</span>
+                  <span className="font-mono text-xs opacity-80">({completedCount})</span>
+                </>
+              )}
             </button>
           </div>
         </div>
 
         {/* Upload Zone */}
-        <div className="pt-6 space-y-4">
+        <div className="mt-5">
           <div
             id="batch-dropzone"
             onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-white/20 hover:border-[#00FF66] bg-[#0A0B0E] p-8 text-center cursor-pointer transition-all flex flex-col items-center justify-center group"
+            className="group rounded-2xl border-2 border-dashed border-line-strong bg-surface-2 hover:border-primary hover:bg-primary-soft/40 px-5 py-9 sm:py-11 text-center cursor-pointer transition-colors duration-150 flex flex-col items-center justify-center"
           >
-            <div className="w-12 h-12 bg-white/5 group-hover:bg-[#00FF66]/10 text-gray-400 group-hover:text-[#00FF66] flex items-center justify-center rounded-lg border border-white/10 mb-3 transition-colors">
-              <UploadCloud className="w-6 h-6" />
+            <div className="w-14 h-14 rounded-2xl bg-primary-soft text-primary flex items-center justify-center mb-4 transition-transform duration-150 group-hover:-translate-y-0.5">
+              <UploadCloud className="w-7 h-7" />
             </div>
-            <h3 className="text-sm font-bold text-white uppercase group-hover:text-[#00FF66]">
-              பல கோப்புகளை இங்கே பதிவேற்றவும் (DROP MULTIPLE FILES)
+            <h3 className="text-sm sm:text-base font-semibold text-ink">
+              <span>பல கோப்புகளை இங்கே பதிவேற்றவும்</span>{' '}
+              <span className="text-muted font-normal">Drop multiple files</span>
             </h3>
-            <p className="text-xs text-gray-400 mt-1 font-mono">
+            <p className="tamil text-sm text-muted mt-1.5 max-w-md leading-relaxed">
               ஒரே நேரத்தில் பல படங்கள் (PNG/JPG), PDFகள் அல்லது Text கோப்புகளைத் தேர்ந்தெடுக்கலாம்
             </p>
-          </div>
-
-          {/* Queue Summary Header */}
-          {totalCount > 0 && (
-            <div className="flex items-center justify-between text-xs font-mono text-gray-400 pt-2">
-              <div className="flex items-center gap-3">
-                <span>மொத்தம்: {totalCount}</span>
-                <span>•</span>
-                <span className="text-[#00FF66]">நிறைவுற்றவை: {completedCount}</span>
-                <span>•</span>
-                <span className="text-[#FFB800]">வரிசையில்: {queuedCount}</span>
-              </div>
-              <button
-                onClick={handleClearAll}
-                className="text-gray-400 hover:text-rose-400 cursor-pointer"
-              >
-                வரிசையை அழி (Clear All)
-              </button>
+            <div className="flex flex-wrap items-center justify-center gap-1.5 mt-4">
+              <span className="chip-muted font-mono">PDF</span>
+              <span className="chip-muted font-mono">PNG · JPG</span>
+              <span className="chip-muted font-mono">TXT</span>
             </div>
-          )}
+          </div>
         </div>
-      </div>
+      </section>
 
       {/* Queue Items List */}
       {queue.length > 0 && (
-        <div className="bg-[#12141A] border border-white/10 p-4 space-y-2">
-          {queue.map((item, idx) => (
-            <div
-              key={item.id}
-              className="bg-[#0A0B0E] p-3 border border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-white/20 transition-colors"
-            >
-              {/* Item Info */}
-              <div className="flex items-center gap-3 flex-1 min-w-0">
-                <span className="text-xs font-mono text-gray-400 w-5 text-center">
-                  {idx + 1}.
+        <section className="card overflow-hidden">
+          {/* Queue Summary Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-line">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="section-title mr-1">
+                <span>வரிசை</span> <span className="text-muted font-normal text-sm">Queue</span>
+              </h2>
+              <span className="chip-muted">
+                மொத்தம் <span className="font-mono">{totalCount}</span>
+              </span>
+              <span className="chip-success">
+                நிறைவுற்றவை <span className="font-mono">{completedCount}</span>
+              </span>
+              <span className="chip-primary">
+                வரிசையில் <span className="font-mono">{queuedCount}</span>
+              </span>
+              {processingCount > 0 && (
+                <span className="chip-accent">
+                  <Clock className="w-3 h-3 animate-spin" />
+                  <span className="font-mono">{processingCount}</span>
                 </span>
-                <FileText className="w-4 h-4 text-[#FFB800] shrink-0" />
-                <div className="truncate">
-                  <p className="text-xs font-bold text-white truncate">{item.name}</p>
-                  <p className="text-[10px] text-gray-400 font-mono">
-                    {Math.round(item.fileSizeBytes / 1024)} KB • {item.sourceType}
-                  </p>
-                </div>
-              </div>
-
-              {/* Status & Progress */}
-              <div className="flex items-center gap-3 shrink-0">
-                {item.status === 'COMPLETED' ? (
-                  <span className="text-[10px] font-mono font-bold text-[#00FF66] bg-[#00FF66]/10 px-2 py-0.5 border border-[#00FF66]/30 flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>நிறைவுற்றது</span>
-                  </span>
-                ) : item.status === 'PROCESSING' ? (
-                  <span className="text-[10px] font-mono font-bold text-[#FFB800] bg-[#FFB800]/10 px-2 py-0.5 border border-[#FFB800]/30 flex items-center gap-1">
-                    <Clock className="w-3 h-3 animate-spin" />
-                    <span>செயலாக்கப்படுகிறது ({item.progress}%)</span>
-                  </span>
-                ) : item.status === 'FAILED' ? (
-                  <span className="text-[10px] font-mono font-bold text-rose-400 bg-rose-500/10 px-2 py-0.5 border border-rose-500/30 flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3" />
-                    <span>தோல்வி</span>
-                  </span>
-                ) : (
-                  <span className="text-[10px] font-mono text-gray-400 bg-white/5 px-2 py-0.5">
-                    வரிசையில் உள்ளது
-                  </span>
-                )}
-
-                {/* Per-item Download DOCX */}
-                {item.status === 'COMPLETED' && item.result && (
-                  <>
-                    <button
-                      id={`btn-download-item-${idx}`}
-                      onClick={() => handleDownloadSingleDocx(item)}
-                      className="bg-[#00FF66]/20 hover:bg-[#00FF66] text-[#00FF66] hover:text-black p-1.5 border border-[#00FF66]/40 transition-colors cursor-pointer"
-                      title="Download DOCX (TAU-Marutham)"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      id={`btn-download-item-xlsx-${idx}`}
-                      onClick={() => handleDownloadSingleXlsx(item)}
-                      className="bg-emerald-500/20 hover:bg-emerald-400 text-emerald-300 hover:text-black p-1.5 border border-emerald-400/40 transition-colors cursor-pointer"
-                      title="Download Excel (.xlsx)"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => onInspectDocument(item.result!)}
-                      className="bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white p-1.5 border border-white/10 transition-colors cursor-pointer"
-                      title="Inspect in Editor"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                )}
-
-                <button
-                  onClick={() => handleRemoveItem(item.id)}
-                  className="text-gray-400 hover:text-rose-400 p-1.5 cursor-pointer"
-                  title="Remove"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              )}
+              {failedCount > 0 && (
+                <span className="chip-danger">
+                  தோல்வி <span className="font-mono">{failedCount}</span>
+                </span>
+              )}
             </div>
-          ))}
-        </div>
+            <button
+              onClick={handleClearAll}
+              disabled={isProcessingBatch}
+              className="btn btn-ghost btn-sm min-h-10 self-start sm:self-auto hover:text-danger"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>வரிசையை அழி</span>
+              <span className="text-muted font-normal">Clear all</span>
+            </button>
+          </div>
+
+          <ul className="divide-y divide-line">
+            {queue.map((item, idx) => (
+              <li
+                key={item.id}
+                className="px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-ink/[0.02] transition-colors"
+              >
+                {/* Item Info */}
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <span className="text-xs font-mono text-muted w-5 text-right shrink-0">
+                    {idx + 1}
+                  </span>
+                  <div
+                    className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center ${
+                      item.status === 'COMPLETED'
+                        ? 'bg-success-soft text-success'
+                        : item.status === 'FAILED'
+                        ? 'bg-danger-soft text-danger'
+                        : 'bg-primary-soft text-primary'
+                    }`}
+                  >
+                    <FileText className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-ink truncate font-mono" title={item.name}>
+                      {item.name}
+                    </p>
+                    <p className="text-xs text-muted font-mono mt-0.5">
+                      {Math.round(item.fileSizeBytes / 1024)} KB · {item.sourceType}
+                    </p>
+                    {(item.status === 'PROCESSING' || item.status === 'COMPLETED') && (
+                      <div className="mt-2 h-1.5 w-full max-w-xs rounded-full bg-surface-3 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            item.status === 'COMPLETED' ? 'bg-success' : 'bg-primary'
+                          }`}
+                          style={{ width: `${item.status === 'COMPLETED' ? 100 : Math.max(4, item.progress)}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Status & Progress */}
+                <div className="flex flex-wrap items-center gap-2 shrink-0 sm:pl-0">
+                  {item.status === 'COMPLETED' ? (
+                    <span className="chip-success">
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>நிறைவுற்றது</span>
+                    </span>
+                  ) : item.status === 'PROCESSING' ? (
+                    <span className="chip-primary">
+                      <Clock className="w-3 h-3 animate-spin" />
+                      <span>செயலாக்கப்படுகிறது</span>
+                      <span className="font-mono">{item.progress}%</span>
+                    </span>
+                  ) : item.status === 'FAILED' ? (
+                    <span className="chip-danger">
+                      <AlertCircle className="w-3 h-3" />
+                      <span>தோல்வி</span>
+                    </span>
+                  ) : (
+                    <span className="chip-muted">வரிசையில் உள்ளது</span>
+                  )}
+
+                  <div className="flex items-center gap-1 ml-auto sm:ml-1">
+                    {/* Per-item Download DOCX */}
+                    {item.status === 'COMPLETED' && item.result && (
+                      <>
+                        <button
+                          id={`btn-download-item-${idx}`}
+                          onClick={() => handleDownloadSingleDocx(item)}
+                          className="btn btn-secondary btn-sm min-h-10"
+                          title="Download DOCX (TAU-Marutham)"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>DOCX</span>
+                        </button>
+                        <button
+                          id={`btn-download-item-xlsx-${idx}`}
+                          onClick={() => handleDownloadSingleXlsx(item)}
+                          className="btn btn-ghost btn-sm min-h-10 min-w-10"
+                          title="Download Excel (.xlsx)"
+                          aria-label="Download Excel (.xlsx)"
+                        >
+                          <FileSpreadsheet className="w-4 h-4 text-success" />
+                        </button>
+                        <button
+                          onClick={() => onInspectDocument(item.result!)}
+                          className="btn btn-ghost btn-sm min-h-10 min-w-10"
+                          title="Inspect in Editor"
+                          aria-label="Inspect in Editor"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+
+                    <button
+                      onClick={() => handleRemoveItem(item.id)}
+                      className="btn btn-ghost btn-sm min-h-10 min-w-10 text-muted hover:text-danger"
+                      title="Remove"
+                      aria-label="Remove"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

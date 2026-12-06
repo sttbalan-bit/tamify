@@ -1,5 +1,8 @@
 import type { EncodingType, TableBlock } from '../types';
 import { convertLegacyToUnicode, repairMixedLegacyArtifacts } from './legacyConverters';
+import { countPrebaseEvidence, fixVisualOrderRuns, looksVisualOrder } from './visualTamilOrder';
+import { applyGlyphFixes, pageGlyphFixes, readEmbeddedTamilCmaps, type FontGlyphLetters } from './toUnicodeRepair';
+import { buildLayoutPage, extractRuleSegments, type LayoutPage, type PageRun, type PdfLayout } from './pdfLayout';
 
 export interface PdfRenderedPageImage {
   pageNumber: number;
@@ -14,6 +17,8 @@ export interface PdfExtractionResult {
   isScannedImagePdf: boolean;
   renderedPageImages: PdfRenderedPageImage[];
   pageTexts: string[];
+  /** Page geometry for exact-layout Word / Excel export (digital PDFs). */
+  layout?: PdfLayout;
 }
 
 interface PositionedGlyphRun {
@@ -26,6 +31,7 @@ interface PositionedGlyphRun {
   precededBySpace?: boolean;
   hasLeadingSpace?: boolean;
   hasTrailingSpace?: boolean;
+  bold?: boolean;
 }
 
 interface ClusteredRow {
@@ -38,7 +44,7 @@ interface ClusteredRow {
 
 let pdfjsModulePromise: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | null = null;
 
-async function getPdfJs() {
+export async function getPdfJs() {
   if (!pdfjsModulePromise) {
     pdfjsModulePromise = import('pdfjs-dist/legacy/build/pdf.mjs').then((mod) => {
       if (typeof window !== 'undefined' && mod.GlobalWorkerOptions) {
@@ -106,7 +112,9 @@ function decodeCellRuns(runs: PositionedGlyphRun[], rowHeight: number): string {
       const gap = run.x - prevEnd;
       const startsWithCombining = /^[\u0BBE-\u0BCD\u0BD7,.:;)\]}]/.test(raw);
       const prevEndedWithOpener =
-        segments.length > 0 && /[(/[{\-\u0BC6\u0BC7\u0BC8]$/.test(segments[segments.length - 1].text);
+        segments.length > 0 &&
+        // A pre-base sign is only "open" when it is not attached to a consonant (\u0BB5\u0BB0\u0BC8 ends a word).
+        /(?:[(/[{\-]|(?:^|[^\u0B95-\u0BB9])[\u0BC6\u0BC7\u0BC8])$/.test(segments[segments.length - 1].text);
 
       if (
         !startsWithCombining &&
@@ -1389,9 +1397,17 @@ export async function extractPdfFromBytes(
 ): Promise<PdfExtractionResult> {
   const pdfjs = await getPdfJs();
   const isNodeEnv = typeof window === 'undefined';
+  // Fonts whose ToUnicode map mislabels glyphs (Word + TAU-Marutham): read their real cmap first.
+  let glyphLetters: FontGlyphLetters | null = null;
+  try {
+    glyphLetters = await readEmbeddedTamilCmaps(new Uint8Array(bytes));
+  } catch {
+    glyphLetters = null;
+  }
 
   const loadingTask = pdfjs.getDocument({
     data: new Uint8Array(bytes),
+    fontExtraProperties: true,
     useWorkerFetch: false,
     isEvalSupported: false,
     disableFontFace: true,
@@ -1404,13 +1420,34 @@ export async function extractPdfFromBytes(
   const pageContinuesTable: boolean[] = [];
   const allTables: TableBlock[] = [];
   let masterGrid: MasterGridState | null = null;
+  // Sticky per document: once pages show visual-order Tamil (ை before its consonant), fix every page.
+  let visualOrder = false;
+  const layoutPages: LayoutPage[] = [];
+  const pdfFontNames = new Set<string>();
 
   try {
     for (let p = 1; p <= pageCount; p++) {
       const page = await pdfDoc.getPage(p);
       const textContent = await page.getTextContent();
+      let opList: any = null;
+      if (glyphLetters?.size) {
+        try {
+          opList = await page.getOperatorList();
+          const fixes = pageGlyphFixes(opList, (pdfjs as any).OPS, (n) => {
+            try {
+              return (page as any).commonObjs.get(n)?.name;
+            } catch {
+              return undefined;
+            }
+          }, glyphLetters);
+          if (fixes) applyGlyphFixes(textContent.items as any[], fixes);
+        } catch {
+          // keep the PDF's own text
+        }
+      }
       const stylesMap: Record<string, { fontFamily?: string }> = (textContent as any).styles || {};
       const resolvedFontEncodings: Record<string, EncodingType | undefined> = {};
+      const boldFonts: Record<string, boolean> = {};
 
       for (const [fontKey, styleObj] of Object.entries(stylesMap)) {
         let family = styleObj?.fontFamily || '';
@@ -1420,11 +1457,13 @@ export async function extractPdfFromBytes(
             : null;
           if (commonObj?.name) {
             family = `${family} ${commonObj.name}`;
+            pdfFontNames.add(String(commonObj.name).replace(/^[A-Z]{6}\+/, ''));
           }
         } catch {
           // Ignore unavailable font descriptor objects
         }
         resolvedFontEncodings[fontKey] = classifyPdfFontEncoding(family);
+        boldFonts[fontKey] = /bold|black|heavy|semibold|demi/i.test(family);
       }
 
       const runs: PositionedGlyphRun[] = [];
@@ -1454,8 +1493,32 @@ export async function extractPdfFromBytes(
           precededBySpace: pendingSpaceGap,
           hasLeadingSpace: /^\s/.test(rawStr),
           hasTrailingSpace: /\s$/.test(rawStr),
+          bold: fontName ? boldFonts[fontName] : false,
         });
         pendingSpaceGap = false;
+      }
+
+      if (!visualOrder) visualOrder = looksVisualOrder(countPrebaseEvidence(runs.map((r) => r.text).join('\n')));
+      if (visualOrder) runs.splice(0, runs.length, ...fixVisualOrderRuns(runs));
+
+      // Geometry for exact-layout export (best effort: never blocks text extraction).
+      try {
+        const viewport = page.getViewport({ scale: 1 });
+        const t = viewport.transform as number[];
+        const pageRuns: PageRun[] = runs.map((r, ref) => {
+          const vx = t[0] * r.x + t[2] * r.y + t[4];
+          const vy = t[1] * r.x + t[3] * r.y + t[5];
+          const h = r.height || 10;
+          return { x: vx, w: r.width, top: vy - h * 0.85, bottom: vy + h * 0.25, size: h, bold: !!r.bold, ref };
+        });
+        const rules = await extractRuleSegments(page, (pdfjs as any).OPS, t, opList ?? undefined);
+        layoutPages.push(
+          buildLayoutPage(viewport.width, viewport.height, pageRuns, rules, (refs) =>
+            decodeRunGroupText(refs.map((i) => runs[i]))
+          )
+        );
+      } catch {
+        layoutPages.push({ width: 595, height: 842, items: [] });
       }
 
       const denseGridAttempt = tryExtractDenseGridPage(runs, p, allTables.length, masterGrid);
@@ -1503,6 +1566,7 @@ export async function extractPdfFromBytes(
       isScannedImagePdf,
       renderedPageImages,
       pageTexts,
+      layout: { pages: layoutPages, fonts: [...pdfFontNames] },
     };
   } finally {
     try {

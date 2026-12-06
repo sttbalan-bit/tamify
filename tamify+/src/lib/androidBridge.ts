@@ -236,6 +236,32 @@ function blobToBase64(blob: Blob): Promise<string> {
  * Inside Android, delegates to TamifyAndroid.saveFileBase64 so DOCX/XLSX/ZIP/PDF/TXT files
  * land directly in Downloads/Tamify/ and updates UI saved-file banners.
  */
+/** Files saved during this session (web: kept in memory so they can be opened / saved again). */
+export interface RecentDownload {
+  fileName: string;
+  savedAt: number;
+  location: string;
+  blob?: Blob;
+}
+const MAX_RECENT = 15;
+const recentDownloads: RecentDownload[] = [];
+const recentListeners = new Set<() => void>();
+
+export function getRecentDownloads(): RecentDownload[] {
+  return recentDownloads.slice();
+}
+
+export function subscribeRecentDownloads(fn: () => void): () => void {
+  recentListeners.add(fn);
+  return () => recentListeners.delete(fn);
+}
+
+function recordRecentDownload(item: RecentDownload) {
+  recentDownloads.unshift(item);
+  recentDownloads.splice(MAX_RECENT);
+  recentListeners.forEach((fn) => fn());
+}
+
 export async function downloadBlobSafely(blob: Blob, filename: string): Promise<LastSavedFileInfo> {
   const safeName = sanitizeDownloadFilename(filename);
   const mime = blob.type || inferMimeType(safeName);
@@ -251,6 +277,7 @@ export async function downloadBlobSafely(blob: Blob, filename: string): Promise<
       isAndroidNative: true
     };
     publishLastSavedFile(info);
+    recordRecentDownload({ fileName: safeName, savedAt: info.savedAt, location: info.displayLocation });
     return info;
   }
 
@@ -273,6 +300,7 @@ export async function downloadBlobSafely(blob: Blob, filename: string): Promise<
     isAndroidNative: false
   };
   publishLastSavedFile(webInfo);
+  recordRecentDownload({ fileName: safeName, savedAt: webInfo.savedAt, location: webInfo.displayLocation, blob });
   return webInfo;
 }
 

@@ -502,10 +502,27 @@ const EXTENDED_TAMIL_LIGATURE_C1_HIGH: Record<string, string> = {
   '\u00E6': 'ஸ்',
   '\u00E7': 'ஜ்',
   '\u00E8': 'ஷ்',
-  '\u00E9': 'ஹ்',
-  '\u00EA': 'க்ஷ்',
+  // E9-EE verified glyph by glyph on a TN Education seniority list (Excel -> Microsoft Print to PDF):
+  // ஜெயராé = ஜெயராஜ், êவகுமார் = சிவகுமார், பëயில் = பணியில், தமிழ்íசெ = தமிழ்ச்செ, காîêபுரம் = காஞ்சிபுரம்.
+  '\u00E9': 'ஜ்',
+  '\u00EA': 'சி',
+  '\u00EB': 'ணி',
+  '\u00ED': 'ச்',
+  '\u00EE': 'ஞ்',
+  '\u00D0': 'ஸ்ரீ',
+  '\u008B': 'ஷி',
+  '\u008C': 'ஸி',
+  '\u0091': 'ஜீ',
+  '\u00A1': 'ஷீ',
+  '\u03BC': 'ழு', // pdf.js maps the ழு slot to Greek mu (விμப்புரம் = விழுப்புரம்)
   '\u0153;': 'ழ்',
   '\u0153': 'ழ'
+};
+
+/** Glyph slots some PDF fonts map into rarely used Tamil code points (see repairMixedLegacyArtifacts). */
+const TAMIL_SLOT_GLYPHS: Record<string, string> = {
+  '\u0BC4': 'டு', '\u0BD1': 'னு', '\u0BD6': 'பு', '\u0BDA': 'மு',
+  '\u0BDC': 'யி', '\u0BE0': 'ரு', '\u0BF3': 'வி', '\u0BF5': 'வு',
 };
 
 const EXTENDED_ASCII_LIGATURE_MAP: Record<string, string> = {
@@ -528,7 +545,7 @@ export function repairMixedLegacyArtifacts(input: string): string {
 
   const hasTamilContext =
     /[\u0B80-\u0BFF]/.test(text) ||
-    /[\u007F-\u009F\u00A4-\u00EA\u0153\u0160\u017D\u2026\u2020\u2021\u20AC\u201A\u0192\u201E\u02C6\u2030]/.test(
+    /[\u007F-\u009F\u00A1\u00A4-\u00EE\u03BC\u0153\u0160\u017D\u2026\u2020\u2021\u20AC\u201A\u0192\u201E\u02C6\u2030]/.test(
       text
     );
 
@@ -546,21 +563,26 @@ export function repairMixedLegacyArtifacts(input: string): string {
     '\u00A4', '\u00A6', '\u00AB', '\u00AF', '\u00B1', '\u00B2', '\u00B3',
     '\u00B4', '\u00B7', '\u00BE', '\u00C1', '\u00C2', '\u00C3', '\u00C6', '\u00C7', '\u00C9',
     '\u00D4', '\u00D5', '\u00D6', '\u00D8', '\u00D9', '\u00DA', '\u00DB', '\u00DC', '\u00DD', '\u00DE',
-    '\u00DF', '\u00E0', '\u00E1', '\u00E2', '\u00E3', '\u00E4', '\u00E5', '\u00E6', '\u00E8'
+    '\u00DF', '\u00E0', '\u00E1', '\u00E2', '\u00E3', '\u00E4', '\u00E5', '\u00E6', '\u00E8',
+    '\u008B', '\u008C', '\u0091', '\u00A1', '\u00D0', '\u00E9', '\u00EA', '\u00EB', '\u00ED', '\u00EE', '\u03BC'
   ]);
 
-  const extendedPattern = /[\u007F-\u00EA\u0153\u0160\u017D\u2026\u2020\u2021\u20AC\u201A\u0192\u201E\u02C6\u2030\u201C\u201D\u2022]/;
+  const extendedPattern = /[\u007F-\u00EE\u03BC\u0153\u0160\u017D\u2026\u2020\u2021\u20AC\u201A\u0192\u201E\u02C6\u2030\u201C\u201D\u2022]/;
 
   if (extendedPattern.test(text) || /[\u0B80-\u0BFF][xyz{}~]|[xyz{}~][\u0B80-\u0BFF]/.test(text)) {
     for (let pass = 0; pass < 4; pass++) {
       const before = text;
+      // Tamil text, or a cell made only of glyph codes (e.g. the header "குறிப்பு" stored as 4 codes).
+      const tamilish =
+        /[\u0B80-\u0BFF]/.test(text) ||
+        (!/[A-Za-z]/.test(text) && (text.match(/[\u007F-\u00EE\u03BC]/g) ?? []).length >= 2);
 
       // Replace Win-1252 / C1 / Latin-1 Tamil glyphs when either adjacent to Tamil/extended chars
       // OR unambiguously Tamil-only extended bytes (such as ¤ ¦ ¯ ± ² ³ ´ · Ô Ø Ù Ú Û Ü Ý Þ ß à á â ã ä å æ è)
       for (const [glyph, tamil] of Object.entries(EXTENDED_TAMIL_LIGATURE_C1_HIGH)) {
         if (!text.includes(glyph)) continue;
         const escaped = escapeRegex(glyph);
-        if (safeDirectUnicodeOrExt.has(glyph) && /[\u0B80-\u0BFF]/.test(text)) {
+        if (safeDirectUnicodeOrExt.has(glyph) && tamilish) {
           text = text.replace(new RegExp(escaped, 'g'), tamil);
         } else {
           text = text.replace(new RegExp(`([\u0B80-\u0BFF])${escaped}`, 'g'), `$1${tamil}`);
@@ -576,6 +598,8 @@ export function repairMixedLegacyArtifacts(input: string): string {
         text = text.replace(new RegExp(`${escaped}([\u0B80-\u0BFF])`, 'g'), `${tamil}$1`);
         // Handle dot-separated Tamil abbreviations like "ஆர்.z." -> "ஆர்.சி."
         text = text.replace(new RegExp(`([\u0B80-\u0BFF]\\.)\\s*${escaped}(?=\\.|\\s|$)`, 'g'), `$1${tamil}`);
+        // Reference numbers "\u0BA8.\u0B95.\u0B8E\u0BA3\u0BCD. 009959/}(3)/2026": a section letter between "/" and "(" or "/".
+        if (tamilish) text = text.replace(new RegExp(`(\\d/)${escaped}(?=[(/])`, 'g'), `$1${tamil}`);
       }
 
       if (text === before) break;
@@ -598,6 +622,12 @@ export function repairMixedLegacyArtifacts(input: string): string {
   text = text.replace(/([\u0B80-\u0BFF])(?:\\|`|\^|~)+/g, '$1');
   text = text.replace(/([\u0B80-\u0BFF]);(?=[\u0B80-\u0BFF])/g, '$1');
 
+  // 3b. Fonts that expose glyph slots as unassigned / symbol Tamil code points (verified on a
+  //     TN Education seniority list: பத௳ = பதவி, ௚ன்௑ரிமை = முன்னுரிமை, ௳௄ப்௖ = விடுப்பு).
+  text = text.replace(/[\u0BC4\u0BD1\u0BD6\u0BDA\u0BDC\u0BE0\u0BF3\u0BF5]/g, (c) => TAMIL_SLOT_GLYPHS[c] ?? c);
+  //     A vowel sign cannot start a word or follow a pulli: there ூ / ௌ are the டி / து glyph slots
+  //     (பட்ூயல் = பட்டியல், ௌறையில் = துறையில், மருத்ௌவ = மருத்துவ).
+  text = text.replace(/(^|[\s(/\-]|\u0BCD)\u0BC2/g, '$1டி').replace(/(^|[\s(/\-]|\u0BCD)\u0BCC/g, '$1து');
   // 4. Reorder preposed kombus and split two-part vowel signs
   return reorderTamilVowelSigns(text);
 }

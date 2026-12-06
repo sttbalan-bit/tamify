@@ -8,13 +8,16 @@ import {
   Terminal,
   KeyRound,
   BookOpen,
-  Layers
+  Layers,
+  ScanText
 } from 'lucide-react';
 import { OCRProcessResult } from '../types';
 import { downloadPythonOfflineSuiteZip } from '../lib/offlinePythonBundle';
 import { isAndroidApp } from '../lib/androidBridge';
+import { ThemeToggle } from './ThemeToggle';
+import { DownloadsButton } from './DownloadsButton';
 
-export type AppWorkflowTab = 'pdf_word' | 'pdf_excel' | 'reply' | 'batch' | 'reader' | 'organizer';
+export type AppWorkflowTab = 'pdf_word' | 'pdf_excel' | 'reply' | 'batch' | 'reader' | 'organizer' | 'searchable';
 
 interface HeaderProps {
   currentResult: OCRProcessResult | null;
@@ -53,137 +56,82 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
+  const tabs: Array<{
+    id: string;
+    tab: AppWorkflowTab;
+    icon: React.ComponentType<{ className?: string }>;
+    label: string;
+    tamil?: boolean;
+  }> = [
+    { id: 'nav-tab-pdf-word', tab: 'pdf_word', icon: FileText, label: 'PDF→Word' },
+    { id: 'nav-tab-pdf-excel', tab: 'pdf_excel', icon: FileSpreadsheet, label: 'PDF→Excel' },
+    { id: 'nav-tab-reply', tab: 'reply', icon: MailCheck, label: 'பதில்', tamil: true },
+    { id: 'nav-tab-batch', tab: 'batch', icon: FolderArchive, label: 'தொகுதி', tamil: true },
+    { id: 'nav-tab-reader', tab: 'reader', icon: BookOpen, label: 'Reader' },
+    { id: 'nav-tab-organizer', tab: 'organizer', icon: Layers, label: 'Organize' },
+    { id: 'nav-tab-searchable', tab: 'searchable', icon: ScanText, label: 'Searchable' }
+  ];
+
   return (
-    <header className="bg-[#0F1115] border-b border-white/10 text-[#D1D5DB] sticky top-0 z-40">
+    <header className="sticky top-0 z-40 bg-surface/90 backdrop-blur-md border-b border-line text-ink-2 shadow-[0_1px_0_0_var(--line)]">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-center justify-between py-2 sm:py-0 sm:h-20 gap-2">
-          {/* Tamify Brand */}
+        {/* Top bar: brand + actions */}
+        <div className="flex items-center justify-between gap-3 h-16">
           <div
-            className="flex items-center gap-2 sm:gap-3 cursor-pointer group shrink-0"
+            className="flex items-center gap-3 cursor-pointer group min-w-0"
             onClick={onReset}
             title="Tamify • முகப்பு"
           >
-            <div className="flex items-center justify-center h-9 sm:h-12 px-1.5 sm:px-2 py-1 bg-white rounded-lg border border-white/20 shadow-md group-hover:border-[#FFB800] transition-colors">
+            <div className="brand-gradient p-[2px] rounded-xl shadow-[var(--shadow-glow)] group-hover:scale-105 transition-transform duration-150 shrink-0">
               <img
-                src="./tamify-logo.svg"
+                src="./icon.svg"
                 alt="Tamify Logo"
-                className="h-7 sm:h-9 w-auto object-contain"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-[10px] object-contain block"
                 referrerPolicy="no-referrer"
               />
             </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h1 className="text-lg sm:text-2xl font-black tracking-tight text-white flex items-center gap-1">
-                  <span>Tamify</span>
-                  <span className="text-[11px] sm:text-sm font-semibold text-[#FFB800] font-sans">தமிழ்</span>
-                </h1>
-              </div>
-              <p className="text-[9px] sm:text-[10px] text-gray-400 font-mono tracking-wider hidden sm:block">
-                PDF → WORD • EXCEL • REPLY LETTER
+            <div className="min-w-0 leading-tight">
+              <h1 className="flex items-baseline gap-1.5 text-lg sm:text-xl font-bold tracking-tight text-ink">
+                <span>Tamify</span>
+                <span className="tamil text-sm font-semibold text-accent">தமிழ்</span>
+              </h1>
+              <p className="tamil text-[11px] sm:text-xs text-muted truncate">
+                ஆவண மாற்றம் <span className="hidden sm:inline">· PDF → Word, Excel, பதில் கடிதம்</span>
               </p>
             </div>
           </div>
 
-          {/* Navigation Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto">
-            <nav className="flex items-center bg-[#12141A] p-0.5 sm:p-1 border border-white/10">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Quick Export DOCX Header Action */}
+            {currentResult && (activeTab === 'pdf_word' || activeTab === 'pdf_excel') && (
               <button
-                id="nav-tab-pdf-word"
-                onClick={() => setActiveTab('pdf_word')}
-                className={`px-2 sm:px-3 py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                  activeTab === 'pdf_word'
-                    ? 'bg-white/10 text-white border border-[#FFB800]/60 shadow-sm'
-                    : 'text-gray-400 hover:text-white hover:bg-white/5'
-                }`}
+                id="btn-header-docx-modal"
+                onClick={onOpenDocxModal}
+                className="hidden sm:inline-flex btn btn-secondary btn-sm h-10 !px-3"
+                title="Download formatted DOCX"
               >
-                <FileText className="w-3.5 h-3.5 text-[#FFB800]" />
-                <span>PDF→Word</span>
+                <Download className="w-4 h-4 text-success" />
+                <span className="tamil hidden lg:inline">DOCX பதிவிறக்கு</span>
+                <span className="lg:hidden">DOCX</span>
               </button>
+            )}
 
-              <button
-                id="nav-tab-pdf-excel"
-                onClick={() => setActiveTab('pdf_excel')}
-                className={`px-2 sm:px-3 py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                  activeTab === 'pdf_excel'
-                    ? 'bg-white/10 text-white border border-[#34D399]/60 shadow-sm'
-                    : 'text-gray-400 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-[#34D399]" />
-                <span>PDF→Excel</span>
-              </button>
-
-              <button
-                id="nav-tab-reply"
-                onClick={() => setActiveTab('reply')}
-                className={`px-2 sm:px-3 py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                  activeTab === 'reply'
-                    ? 'bg-white/10 text-white border border-[#FFB800]/60 shadow-sm'
-                    : 'text-gray-400 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <MailCheck className="w-3.5 h-3.5 text-[#FFB800]" />
-                <span>பதில்</span>
-              </button>
-
-              <button
-                id="nav-tab-batch"
-                onClick={() => setActiveTab('batch')}
-                className={`px-2 sm:px-3 py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                  activeTab === 'batch'
-                    ? 'bg-white/10 text-white border border-[#00FF66]/60 shadow-sm'
-                    : 'text-gray-400 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <FolderArchive className="w-3.5 h-3.5 text-[#00FF66]" />
-                <span>தொகுதி</span>
-                {batchCount > 0 && (
-                  <span className="text-[10px] px-1.5 py-0.2 bg-[#00FF66] text-black font-mono font-bold">
-                    {completedBatchCount}/{batchCount}
-                  </span>
-                )}
-              </button>
-
-              <button
-                id="nav-tab-reader"
-                onClick={() => setActiveTab('reader')}
-                className={`px-2 sm:px-3 py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                  activeTab === 'reader'
-                    ? 'bg-white/10 text-white border border-[#FFB800]/60 shadow-sm'
-                    : 'text-gray-400 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5 text-[#FFB800]" />
-                <span>Reader</span>
-              </button>
-
-              <button
-                id="nav-tab-organizer"
-                onClick={() => setActiveTab('organizer')}
-                className={`px-2 sm:px-3 py-1.5 sm:py-2 text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                  activeTab === 'organizer'
-                    ? 'bg-white/10 text-white border border-[#00FF66]/60 shadow-sm'
-                    : 'text-gray-400 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5 text-[#00FF66]" />
-                <span>Organize</span>
-              </button>
-            </nav>
+            {/* Shortcut to downloaded files */}
+            <DownloadsButton />
 
             {/* OCR API Key / Mobile Settings Button */}
             <button
               id="btn-header-api-settings"
               onClick={onOpenSettings}
-              className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs font-bold border transition-all cursor-pointer shrink-0 ${
+              className={`btn btn-sm h-10 !px-3 border ${
                 hasApiKey
-                  ? 'bg-[#00FF66]/10 border-[#00FF66]/40 text-[#00FF66]'
-                  : 'bg-[#FFB800]/10 border-[#FFB800]/40 text-[#FFB800]'
+                  ? 'bg-success-soft border-success/30 text-success hover:border-success/60'
+                  : 'bg-primary-soft border-primary/30 text-primary hover:border-primary/60'
               }`}
               title="Configure Gemini API Key for Image/PDF OCR"
             >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">{hasApiKey ? 'OCR Key Ready' : 'Set OCR Key'}</span>
+              <KeyRound className="w-4 h-4" />
+              <span className="hidden md:inline">{hasApiKey ? 'OCR Key Ready' : 'Set OCR Key'}</span>
             </button>
 
             {/* Offline Python Suite Download (Web/Desktop only) */}
@@ -192,29 +140,54 @@ export const Header: React.FC<HeaderProps> = ({
                 id="btn-download-python-suite"
                 onClick={handleDownloadPython}
                 disabled={downloadingPython}
-                className="hidden sm:flex items-center gap-1.5 bg-[#1E293B] hover:bg-[#334155] border border-blue-500/40 text-blue-300 font-bold px-3 py-2 text-xs tracking-wider transition-all cursor-pointer shadow-sm rounded-none"
+                className="hidden sm:inline-flex btn btn-ghost btn-sm h-10 !px-3"
                 title="Download 100% Offline Python Desktop Application & Standalone Executable Scripts"
               >
-                <Terminal className="w-3.5 h-3.5 text-blue-400" />
-                <span className="hidden md:inline">ஆஃப்லைன் Python ஆப் (.ZIP)</span>
-                <span className="md:hidden">Python (.ZIP)</span>
+                <Terminal className="w-4 h-4 text-muted" />
+                <span className="hidden lg:inline">
+                  <span className="tamil">ஆஃப்லைன்</span>{' '}
+                  <span className="text-muted font-normal">Python .zip</span>
+                </span>
               </button>
             )}
 
-            {/* Quick Export DOCX Header Action */}
-            {currentResult && (activeTab === 'pdf_word' || activeTab === 'pdf_excel') && (
-              <button
-                id="btn-header-docx-modal"
-                onClick={onOpenDocxModal}
-                className="hidden sm:flex items-center gap-2 bg-[#00FF66] hover:bg-[#00e65c] text-black font-black px-3.5 py-2 text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md"
-                title="Download formatted DOCX"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>DOCX பதிவிறக்கு</span>
-              </button>
-            )}
+            <span className="w-px h-6 bg-line mx-0.5 hidden sm:block" aria-hidden="true" />
+            <ThemeToggle className="h-10 w-10" />
           </div>
         </div>
+
+        {/* Workflow tabs */}
+        <nav
+          aria-label="Workflows"
+          className="-mx-3 px-3 sm:mx-0 sm:px-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none]"
+        >
+          <div className="flex w-max items-center gap-1">
+            {tabs.map(({ id, tab, icon: Icon, label, tamil }) => {
+              const active = activeTab === tab;
+              return (
+                <button
+                  key={id}
+                  id={id}
+                  onClick={() => setActiveTab(tab)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative h-11 px-3 sm:px-3.5 text-[13px] sm:text-sm font-semibold transition-colors duration-150 flex items-center gap-2 cursor-pointer whitespace-nowrap rounded-t-lg after:absolute after:left-2 after:right-2 after:bottom-0 after:h-[3px] after:rounded-full after:transition-colors ${
+                    active
+                      ? 'text-primary after:bg-primary'
+                      : 'text-ink-2 hover:text-ink hover:bg-ink/5 after:bg-transparent'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 ${active ? 'text-primary' : 'text-muted'}`} />
+                  <span className={tamil ? 'tamil' : undefined}>{label}</span>
+                  {tab === 'batch' && batchCount > 0 && (
+                    <span className="chip-success font-mono">
+                      {completedBatchCount}/{batchCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
       </div>
     </header>
   );

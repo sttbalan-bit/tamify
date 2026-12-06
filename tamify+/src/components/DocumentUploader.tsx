@@ -140,11 +140,11 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
   };
 
   return (
-    <div className="bg-[#12141A] border border-white/10 p-6 sm:p-8 text-[#D1D5DB] max-w-5xl mx-auto shadow-2xl">
+    <div className="bg-surface border border-line p-6 sm:p-8 text-ink-2 max-w-5xl mx-auto shadow-2xl">
       {/* Title & Subtitle */}
-      <div className="mb-8 border-b border-white/10 pb-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      <div className="mb-8 border-b border-line pb-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div className="flex items-start gap-4">
-          <div className="hidden sm:flex p-2 bg-white rounded-xl border border-white/20 shadow-xl shrink-0">
+          <div className="hidden sm:flex p-2 bg-white rounded-xl border border-line-strong shadow-xl shrink-0">
             <img
               src="/tamify-logo.svg"
               alt="Tamify"
@@ -154,18 +154,18 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
           </div>
           <div>
             <div className="flex items-center gap-2 mb-1.5">
-              <span className="text-[10px] font-mono font-bold text-[#FFB800] uppercase tracking-[0.2em]">
+              <span className="text-[10px] font-mono font-bold text-primary uppercase tracking-[0.2em]">
                 TAMIFY ENGINE 2026
               </span>
-              <span className="h-px bg-[#FFB800]/30 w-12"></span>
-              <span className="text-[10px] font-mono font-bold text-[#00FF66] uppercase">
+              <span className="h-px bg-primary/30 w-12"></span>
+              <span className="text-[10px] font-mono font-bold text-success uppercase">
                 OUTPUT: MARUTHAM DOCX
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-white uppercase tracking-tight">
-              தமிழ் ஆவணங்களை தூய ஒருங்குறி <span className="text-[#FFB800]">DOCX</span> ஆக மாற்றுக
+            <h1 className="text-2xl sm:text-3xl font-black text-ink uppercase tracking-tight">
+              தமிழ் ஆவணங்களை தூய ஒருங்குறி <span className="text-primary">DOCX</span> ஆக மாற்றுக
             </h1>
-            <p className="text-xs sm:text-sm text-gray-400 mt-2 font-normal leading-relaxed max-w-2xl">
+            <p className="text-xs sm:text-sm text-muted mt-2 font-normal leading-relaxed max-w-2xl">
               பழைய தட்டச்சு அரசாணைகள், பத்திரப்பதிவு ஆவணங்கள், நாளிதழ்கள் மற்றும் BAMINI / TSCII / TAM எழுத்துருக்களை துல்லியமான தமிழ் Unicode Microsoft Word (.docx) கோப்பாக மாற்றும் தளம்.
             </p>
           </div>
@@ -175,28 +175,28 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
           {onSwitchToPublishedMode && (
             <button
               onClick={onSwitchToPublishedMode}
-              className="bg-[#0A0B0E] hover:bg-white/10 border border-[#FFB800]/50 hover:border-[#FFB800] text-[#FFB800] p-3 text-xs font-mono font-black uppercase tracking-wider flex items-center gap-2.5 transition-all cursor-pointer shadow-lg"
+              className="bg-surface-2 hover:bg-ink/[0.06] border border-primary/50 hover:border-primary text-primary p-3 text-xs font-mono font-black uppercase tracking-wider flex items-center gap-2.5 transition-all cursor-pointer shadow-lg"
             >
-              <Files className="w-4 h-4 text-[#FFB800]" />
+              <Files className="w-4 h-4 text-primary" />
               <div className="text-left">
-                <div className="text-white text-[11px] font-black">வெளியிடப்பட்ட சோதனைகள்</div>
-                <div className="text-[9px] text-[#FFB800]">TEST PDF & DOCX பதிவிறக்கு</div>
+                <div className="text-ink text-[11px] font-black">வெளியிடப்பட்ட சோதனைகள்</div>
+                <div className="text-[9px] text-primary">TEST PDF & DOCX பதிவிறக்கு</div>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#FFB800]" />
+              <ChevronRight className="w-4 h-4 text-primary" />
             </button>
           )}
 
           {onSwitchToBatchMode && (
             <button
               onClick={onSwitchToBatchMode}
-              className="bg-[#0A0B0E] hover:bg-white/10 border border-[#00FF66]/50 hover:border-[#00FF66] text-[#00FF66] p-3 text-xs font-mono font-black uppercase tracking-wider flex items-center gap-2.5 transition-all cursor-pointer shadow-lg"
+              className="bg-surface-2 hover:bg-ink/[0.06] border border-success/50 hover:border-success text-success p-3 text-xs font-mono font-black uppercase tracking-wider flex items-center gap-2.5 transition-all cursor-pointer shadow-lg"
             >
-              <FolderArchive className="w-4 h-4 text-[#00FF66]" />
+              <FolderArchive className="w-4 h-4 text-success" />
               <div className="text-left">
-                <div className="text-white text-[11px] font-black">தொகுதி முறை (BATCH)</div>
-                <div className="text-[9px] text-gray-400">பல கோப்புகளை ZIP ஆக மாற்றுக</div>
+                <div className="text-ink text-[11px] font-black">தொகுதி முறை (BATCH)</div>
+                <div className="text-[9px] text-muted">பல கோப்புகளை ZIP ஆக மாற்றுக</div>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#00FF66]" />
+              <ChevronRight className="w-4 h-4 text-success" />
             </button>
           )}
         </div>
@@ -204,17 +204,17 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
 
       {/* Input Mode Switcher */}
       <div className="flex items-center justify-start mb-6 overflow-x-auto pb-2 sm:pb-0">
-        <div className="bg-[#0A0B0E] p-1 border border-white/10 flex gap-1">
+        <div className="bg-surface-2 p-1 border border-line flex gap-1">
           <button
             id="tab-select-samples"
             onClick={() => setActiveInputType('samples')}
             className={`px-4 py-2 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2 ${
               activeInputType === 'samples'
-                ? 'bg-white/10 text-white border border-[#FFB800]/60'
-                : 'text-gray-400 hover:text-white hover:bg-white/5'
+                ? 'bg-ink/[0.06] text-ink border border-primary/60'
+                : 'text-muted hover:text-ink hover:bg-ink/[0.04]'
             }`}
           >
-            <BookOpen className="w-3.5 h-3.5 text-[#FFB800]" />
+            <BookOpen className="w-3.5 h-3.5 text-primary" />
             <span>மாதிரி ஆவணங்கள் (Samples)</span>
           </button>
 
@@ -223,11 +223,11 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
             onClick={() => setActiveInputType('upload')}
             className={`px-4 py-2 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2 ${
               activeInputType === 'upload'
-                ? 'bg-white/10 text-white border border-[#FFB800]/60'
-                : 'text-gray-400 hover:text-white hover:bg-white/5'
+                ? 'bg-ink/[0.06] text-ink border border-primary/60'
+                : 'text-muted hover:text-ink hover:bg-ink/[0.04]'
             }`}
           >
-            <UploadCloud className="w-3.5 h-3.5 text-[#FFB800]" />
+            <UploadCloud className="w-3.5 h-3.5 text-primary" />
             <span>கோப்பு பதிவேற்றம் (PDF / Image)</span>
           </button>
 
@@ -236,11 +236,11 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
             onClick={() => setActiveInputType('paste')}
             className={`px-4 py-2 text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2 ${
               activeInputType === 'paste'
-                ? 'bg-white/10 text-white border border-[#FFB800]/60'
-                : 'text-gray-400 hover:text-white hover:bg-white/5'
+                ? 'bg-ink/[0.06] text-ink border border-primary/60'
+                : 'text-muted hover:text-ink hover:bg-ink/[0.04]'
             }`}
           >
-            <FileCode className="w-3.5 h-3.5 text-[#FFB800]" />
+            <FileCode className="w-3.5 h-3.5 text-primary" />
             <span>எழுத்துரு உரை (Paste Text)</span>
           </button>
         </div>
@@ -250,10 +250,10 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
       {activeInputType === 'samples' && (
         <div className="space-y-4 mb-6">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-gray-300 uppercase tracking-widest">
+            <span className="text-[11px] font-bold text-ink-2 uppercase tracking-widest">
               வரலாற்றுத் தமிழ் மாதிரி ஆவணங்கள் (SELECT AUTHENTIC SAMPLE):
             </span>
-            <span className="text-[11px] text-[#00FF66] font-mono font-bold">5 SAMPLES LOADED</span>
+            <span className="text-[11px] text-success font-mono font-bold">5 SAMPLES LOADED</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -267,34 +267,34 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
                   onClick={() => handleSelectSample(sample)}
                   className={`text-left p-3.5 border transition-all relative ${
                     isSelected
-                      ? 'bg-[#0A0B0E] border-[#FFB800] ring-1 ring-[#FFB800] shadow-lg'
-                      : 'bg-[#0A0B0E]/60 border-white/10 hover:border-white/20 hover:bg-[#0A0B0E]'
+                      ? 'bg-surface-2 border-primary ring-1 ring-primary shadow-lg'
+                      : 'bg-surface-2/60 border-line hover:border-line-strong hover:bg-surface-2'
                   }`}
                 >
                   <div className="flex items-start justify-between">
                     <div
                       className={`w-7 h-7 flex items-center justify-center font-bold ${
-                        isSelected ? 'bg-[#FFB800] text-black' : 'bg-white/10 text-gray-400'
+                        isSelected ? 'bg-primary text-on-primary' : 'bg-ink/[0.06] text-muted'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" />
                     </div>
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 bg-black border border-white/10 text-gray-300">
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 bg-black border border-line text-ink-2">
                       {sample.year}
                     </span>
                   </div>
 
-                  <h3 className="text-xs font-bold text-white uppercase tracking-tight mt-2.5 line-clamp-1">{sample.title}</h3>
-                  <h4 className="text-[11px] font-medium text-[#FFB800] line-clamp-1 mt-0.5">
+                  <h3 className="text-xs font-bold text-ink uppercase tracking-tight mt-2.5 line-clamp-1">{sample.title}</h3>
+                  <h4 className="text-[11px] font-medium text-primary line-clamp-1 mt-0.5">
                     {sample.tamilTitle}
                   </h4>
-                  <p className="text-[11px] text-gray-400 mt-1 line-clamp-2 leading-relaxed">
+                  <p className="text-[11px] text-muted mt-1 line-clamp-2 leading-relaxed">
                     {sample.description}
                   </p>
 
-                  <div className="mt-2.5 pt-2 border-t border-white/10 flex items-center justify-between text-[10px]">
-                    <span className="text-gray-500 uppercase font-mono">ENCODING:</span>
-                    <span className="font-mono text-[#00FF66] font-bold">{sample.defaultEncoding}</span>
+                  <div className="mt-2.5 pt-2 border-t border-line flex items-center justify-between text-[10px]">
+                    <span className="text-muted uppercase font-mono">ENCODING:</span>
+                    <span className="font-mono text-success font-bold">{sample.defaultEncoding}</span>
                   </div>
                 </button>
               );
@@ -302,14 +302,14 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
           </div>
 
           {/* Sample Preview Text snippet */}
-          <div className="bg-[#0A0B0E] p-4 border border-white/10">
-            <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10 text-xs font-bold text-gray-400 uppercase tracking-wider">
+          <div className="bg-surface-2 p-4 border border-line">
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-line text-xs font-bold text-muted uppercase tracking-wider">
               <span>ஆவண மூல உரை மாதிரி (SOURCE RAW STREAM):</span>
-              <span className="text-[10px] text-[#FFB800] font-mono">
+              <span className="text-[10px] text-primary font-mono">
                 {selectedSample.sourceType} • {selectedSample.year}
               </span>
             </div>
-            <pre className="text-xs font-mono text-gray-300 whitespace-pre-wrap max-h-36 overflow-y-auto leading-relaxed bg-black/50 p-3 border border-white/5">
+            <pre className="text-xs font-mono text-ink-2 whitespace-pre-wrap max-h-36 overflow-y-auto leading-relaxed bg-black/50 p-3 border border-line">
               {pastedText}
             </pre>
           </div>
@@ -330,35 +330,35 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
 
           <div
             onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-white/20 hover:border-[#FFB800] bg-[#0A0B0E] p-8 text-center cursor-pointer transition-all group"
+            className="border-2 border-dashed border-line-strong hover:border-primary bg-surface-2 p-8 text-center cursor-pointer transition-all group"
           >
-            <div className="w-14 h-14 mx-auto bg-white/5 group-hover:bg-[#FFB800]/20 text-gray-400 group-hover:text-[#FFB800] flex items-center justify-center transition-all mb-4 border border-white/10">
+            <div className="w-14 h-14 mx-auto bg-ink/[0.04] group-hover:bg-primary/20 text-muted group-hover:text-primary flex items-center justify-center transition-all mb-4 border border-line">
               <UploadCloud className="w-7 h-7" />
             </div>
 
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider group-hover:text-[#FFB800]">
+            <h3 className="text-sm font-bold text-ink uppercase tracking-wider group-hover:text-primary">
               {fileName ? fileName : 'பழைய தமிழ் ஆவணத்தை இங்கே பதிவேற்றவும் (DROP FILE HERE)'}
             </h3>
-            <p className="text-xs text-gray-400 mt-1 font-mono">
+            <p className="text-xs text-muted mt-1 font-mono">
               Supports Scanned Government PDFs, TIFF, PNG, High-res JPEG, Typewriter documents
             </p>
 
-            <div className="inline-flex items-center gap-2 mt-4 text-[11px] font-bold text-[#FFB800] bg-[#FFB800]/10 px-3 py-1 border border-[#FFB800]/30 uppercase tracking-wider">
+            <div className="inline-flex items-center gap-2 mt-4 text-[11px] font-bold text-primary bg-primary/10 px-3 py-1 border border-primary/30 uppercase tracking-wider">
               <Camera className="w-3.5 h-3.5" />
               <span>Camera Scan / File Upload</span>
             </div>
           </div>
 
           {previewImage && (
-            <div className="bg-[#0A0B0E] p-4 border border-white/10 flex items-center gap-4">
+            <div className="bg-surface-2 p-4 border border-line flex items-center gap-4">
               <img
                 src={previewImage}
                 alt="Document preview"
-                className="w-20 h-20 object-cover border border-white/20"
+                className="w-20 h-20 object-cover border border-line-strong"
               />
               <div>
-                <h4 className="text-xs font-bold text-white uppercase">{fileName || 'Uploaded Scanned Document'}</h4>
-                <p className="text-[11px] text-[#00FF66] font-mono mt-0.5">Gemini Vision Multi-modal OCR Ready</p>
+                <h4 className="text-xs font-bold text-ink uppercase">{fileName || 'Uploaded Scanned Document'}</h4>
+                <p className="text-[11px] text-success font-mono mt-0.5">Gemini Vision Multi-modal OCR Ready</p>
                 <button
                   onClick={() => {
                     setPreviewImage(null);
@@ -377,9 +377,9 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
       {/* Paste Raw Text View */}
       {activeInputType === 'paste' && (
         <div className="mb-6 space-y-3">
-          <div className="flex items-center justify-between text-xs font-bold text-gray-300 uppercase tracking-wider">
+          <div className="flex items-center justify-between text-xs font-bold text-ink-2 uppercase tracking-wider">
             <span>பாமினி (BAMINI) / TSCII / TAM மூல உரையை ஒட்டுக (PASTE LEGACY TEXT):</span>
-            <span className="text-[11px] text-[#FFB800] font-mono">{pastedText.length} CHARACTERS</span>
+            <span className="text-[11px] text-primary font-mono">{pastedText.length} CHARACTERS</span>
           </div>
 
           <textarea
@@ -388,22 +388,22 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
             value={pastedText}
             onChange={(e) => setPastedText(e.target.value)}
             placeholder="e.g. md;ghd jkpœ kf;fs;... (Bamini) or 1980s Typewriter text..."
-            className="w-full bg-[#0A0B0E] border border-white/10 focus:border-[#FFB800] p-4 text-xs font-mono text-gray-200 outline-none resize-none leading-relaxed"
+            className="w-full bg-surface-2 border border-line focus:border-primary p-4 text-xs font-mono text-ink outline-none resize-none leading-relaxed"
           />
         </div>
       )}
 
       {/* Options Bar: Encoding Selector & Context Hint */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-white/10 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-line mb-6">
         <div>
-          <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-300 mb-1.5">
+          <label className="block text-[11px] font-bold uppercase tracking-wider text-ink-2 mb-1.5">
             02. எழுத்துரு குறியாக்கம் (ENCODING MODE):
           </label>
           <select
             id="select-encoding-mode"
             value={selectedEncoding}
             onChange={(e) => setSelectedEncoding(e.target.value as EncodingType)}
-            className="w-full bg-[#0A0B0E] border border-white/10 focus:border-[#FFB800] px-3.5 py-2.5 text-xs text-white font-medium outline-none"
+            className="w-full bg-surface-2 border border-line focus:border-primary px-3.5 py-2.5 text-xs text-ink font-medium outline-none"
           >
             <option value="AUTO_DETECT">✨ தானியங்கி கண்டறிதல் (Auto-Detect Encoding)</option>
             <option value="BAMINI">⌨️ பாமினி (BAMINI Font Standard)</option>
@@ -417,7 +417,7 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
         </div>
 
         <div>
-          <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-300 mb-1.5">
+          <label className="block text-[11px] font-bold uppercase tracking-wider text-ink-2 mb-1.5">
             03. ஆவணக் குறிப்பு (CONTEXT & DEPARTMENT HINT):
           </label>
           <input
@@ -426,15 +426,15 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
             value={userHint}
             onChange={(e) => setUserHint(e.target.value)}
             placeholder="e.g. தமிழ்நாடு அரசு அரசாணை 1986 / நிலப்பதிவு ஆவணம்"
-            className="w-full bg-[#0A0B0E] border border-white/10 focus:border-[#FFB800] px-3.5 py-2.5 text-xs text-white outline-none"
+            className="w-full bg-surface-2 border border-line focus:border-primary px-3.5 py-2.5 text-xs text-ink outline-none"
           />
         </div>
       </div>
 
       {/* Start Button */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-[#0A0B0E] p-4 border border-white/10">
-        <div className="flex items-center gap-2 text-xs text-gray-400 font-mono">
-          <Info className="w-4 h-4 text-[#FFB800] shrink-0" />
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-surface-2 p-4 border border-line">
+        <div className="flex items-center gap-2 text-xs text-muted font-mono">
+          <Info className="w-4 h-4 text-primary shrink-0" />
           <span>
             Deterministic mapping + Gemini 3.7 Flash OCR ensemble + Tamil Sandhi fusion.
           </span>
@@ -446,8 +446,8 @@ export const DocumentUploader: React.FC<DocumentUploaderProps> = ({
           onClick={handleStartProcessing}
           className={`w-full sm:w-auto px-6 py-3 font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 transition-all shadow-xl cursor-pointer ${
             isProcessing
-              ? 'bg-white/10 text-gray-500 cursor-not-allowed'
-              : 'bg-[#FFB800] hover:bg-[#ffc833] active:scale-95 text-black shadow-[#FFB800]/20'
+              ? 'bg-ink/[0.06] text-muted cursor-not-allowed'
+              : 'bg-primary hover:bg-primary-hover active:scale-95 text-on-primary shadow-primary/20'
           }`}
         >
           {isProcessing ? (
