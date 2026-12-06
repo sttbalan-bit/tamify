@@ -3,10 +3,8 @@
 _Last updated: 2026-12-06 (exact-layout + model template session)_
 
 ## Current state
-- All work committed as `c791697` on branch **`update-exact-layout-readme`**, pushed to
-  `origin` (github.com/sttbalan-bit/tamify). **PR not opened yet** (no `gh` CLI here):
-  open it at https://github.com/sttbalan-bit/tamify/pull/new/update-exact-layout-readme.
-  `main` is still `68a6432` until that PR is merged.
+- All work merged to **`main`** (fast-forward, `c791697` + `a05ec75`) and pushed to
+  `origin` (github.com/sttbalan-bit/tamify) on 2026-12-06. No `gh` CLI on this PC.
 - Root `README.md` (repo `D:/tamify+`) is the full feature README; `tamify+/README.md` is a short dev quick start.
 - Handwritten scan letters have **not** been tested (needs a Gemini key + samples).
 - `npm test` **128/128**, `npm run lint` clean, `npm run build` passes, debug APK builds.
