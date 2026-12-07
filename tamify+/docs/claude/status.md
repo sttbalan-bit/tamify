@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-06 (session end: exact layout, model templates, README, GitHub push)_
+_Last updated: 2026-12-07 (seniority-list Excel: legacy glyph initials fixed)_
 
 ## Current state
 - All work merged to **`main`** (fast-forward, `c791697` + `a05ec75`) and pushed to
@@ -10,9 +10,25 @@ _Last updated: 2026-12-06 (session end: exact layout, model templates, README, G
   `D:/tamify+/branch-backups/old-branches-2026-12-06.bundle` (git-excluded, local only).
   Restore: `git fetch <bundle> 'refs/remotes/origin/*:refs/heads/restored/*'`.
 - Root `README.md` (repo `D:/tamify+`) is the full feature README; `tamify+/README.md` is a short dev quick start.
-- Handwritten scan letters have **not** been tested (needs a Gemini key + samples).
-- `npm test` **128/128**, `npm run lint` clean, `npm run build` passes, debug APK builds.
-- `Android/tamify-debug.apk` rebuilt 2026-12-06 17:20 (exact-layout Word/Excel, Tamil shuffle fixes, model-letter template, Tamil keyboards, phrase bank, reply mic, Downloads shortcut).
+- `npm test` **133/133**, `npm run lint` clean, `npm run build` passes, debug APK builds.
+- `Android/tamify-debug.apk` rebuilt 2026-12-07 18:44 (initials fix + offline grammar check).
+  **Not committed/pushed yet** (user did not ask; GitHub `main` still has the 2026-12-06 APK).
+- 2026-12-07 **offline grammar check** (level 1 of 2; user chose level 1 only) in the reply editor,
+  reply-content field and PDF→Word/scan text. Precision run on 5 real letters + the 646-row list:
+  12 suggestions, all genuine after the name-after-initials skip (found a real error in the CEO
+  model letter: அனுப்பபடுகிறது). Accept-all kept the exact layout on all 5 letters. Browser-checked
+  (Edge headless). Phrase bank sandhi fixed (தொடர்பாகப் பின்வருமாறு). Level 2 (Gemini polish) not built.
+- User asked about one shared Gemini key for all users: answered (do not embed in APK; host the
+  Express server with the key server-side + rate limit). Awaiting their decision on hosting.
+- The user reports handwritten scan OCR "works beautifully" (2026-12-07, on their device with their key).
+- 2026-12-07 Excel check of `Downloads/Assistant_Panel_2026_1_.pdf_Tables (converted by tamify).xlsx`:
+  it was the OLD (pre-2026-12-06) export re-saved in Excel (2061 rows, 3 rows per person, glyph junk).
+  Current code: 650 rows, records 1..646 in order, 10 columns each. Remaining bug fixed in
+  `repairMixedLegacyArtifacts`: a glyph code used as a name initial before "." was skipped
+  (`{.` `}.` `®.` `¹.`), and `{` was mapped to ஞி but renders ஜி (checked on 3 names). Test group 26.
+  Corrected file saved as `Downloads/Assistant_Panel_2026_Tables (corrected).xlsx`.
+  Source-PDF typos are kept on purpose ("ந .க.எண்.53051", "கே. .பிரேமா").
+  Slots `y`, `z`, `~` (ஙி, சி, ணி) are still unverified against a real render.
 - UI redesigned to the design system in design.md (light default + dark toggle); all live screens on tokens.
 - PDF toolkit: P1 Reader, P2 Organizer (Android-only), **P3 Searchable Tamil PDF**
   (web + WebView, new "Searchable" tab).
@@ -32,7 +48,9 @@ _Last updated: 2026-12-06 (session end: exact layout, model templates, README, G
 1. **Start here next session:** ask the user to try the new APK / web on their own PDFs: PDF→Word/Excel exact layout, and DEO/CEO model letters (PDF) as reply templates. Then on-device check of voice typing, voice-over, Searchable tab.
    - Model template works for **digital-PDF** models; `.docx`/`.txt` models still use the text fill (fillModelLetter) — next: edit the .docx XML in place to keep its formatting.
    - Exact layout is skipped when the coordinate extractor found an unruled data table (≥3 cols) the ruled-grid layout cannot see (falls back to the old exporter).
-2. Handwritten scan letters: test once the user supplies samples + a Gemini key (key in `.env.local`, never committed).
+2. Shared Gemini key: if the user picks a host, deploy the Express server with `GEMINI_API_KEY`
+   server-side, add per-device rate limiting + no-storage logging, and default the APK's server URL
+   to it. Then grammar level 2 ("Polish with Gemini", reply text only, on request) if wanted.
 3. Manual smoke test of the Searchable tab in a browser with a real scan + Gemini key.
 4. Phase 3 follow-ups: non-Tamil-font fallback for dropped chars, batch multiple PDFs.
 5. Unused components (never rendered): SideBySideEditor, PronunciationContextPanel, ConfidenceHeatmap, DocumentUploader, KeezhadiTypewriterView, LegacyConverterToolbox, MultilingualIndicStudio, OpenTamilAnalyzer, PipelineVisualizer, PublishedTestDocsViewer, AndroidLiteView; ReplyLetterModal is wired but never opened. Ask user: delete or resurface? The README deliberately does NOT advertise them; if resurfaced, add them back to the README.

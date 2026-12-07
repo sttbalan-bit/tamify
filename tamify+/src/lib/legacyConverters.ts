@@ -529,10 +529,15 @@ const EXTENDED_ASCII_LIGATURE_MAP: Record<string, string> = {
   'x': 'கி',
   'y': 'ஙி',
   'z': 'சி',
-  '{': 'ஞி',
+  // '{' verified glyph by glyph on the TN Education seniority list: ஜி.கீதா, ஜி.நந்தினி, பாலாஜி (was ஞி).
+  '{': 'ஜி',
   '}': 'டி',
   '~': 'ணி'
 };
+
+/** A lone glyph code used as a name initial: at a word start, followed by "." and a Tamil letter. */
+const INITIAL_BEFORE_DOT = (escapedGlyph: string) =>
+  new RegExp(`(^|[\\s(,/])${escapedGlyph}(?=\\s?\\.\\s*[஀-௿])`, 'g');
 
 /**
  * Repairs partially-decoded mixed Tamil Unicode + residual legacy/Win-1252/C1 glyphs
@@ -569,7 +574,11 @@ export function repairMixedLegacyArtifacts(input: string): string {
 
   const extendedPattern = /[\u007F-\u00EE\u03BC\u0153\u0160\u017D\u2026\u2020\u2021\u20AC\u201A\u0192\u201E\u02C6\u2030\u201C\u201D\u2022]/;
 
-  if (extendedPattern.test(text) || /[\u0B80-\u0BFF][xyz{}~]|[xyz{}~][\u0B80-\u0BFF]/.test(text)) {
+  if (
+    extendedPattern.test(text) ||
+    /[\u0B80-\u0BFF][xyz{}~]|[xyz{}~][\u0B80-\u0BFF]/.test(text) ||
+    /(^|[\s(,/])[xyz{}~]\s?\.\s*[\u0B80-\u0BFF]/.test(text)
+  ) {
     for (let pass = 0; pass < 4; pass++) {
       const before = text;
       // Tamil text, or a cell made only of glyph codes (e.g. the header "குறிப்பு" stored as 4 codes).
@@ -587,6 +596,8 @@ export function repairMixedLegacyArtifacts(input: string): string {
         } else {
           text = text.replace(new RegExp(`([\u0B80-\u0BFF])${escaped}`, 'g'), `$1${tamil}`);
           text = text.replace(new RegExp(`${escaped}([\u0B80-\u0BFF])`, 'g'), `${tamil}$1`);
+          // Name initial before a dot: "\u00AE.\u0BAE\u0BBE\u0BB2\u0BA4\u0BBF" = \u0BAA\u0BC1.\u0BAE\u0BBE\u0BB2\u0BA4\u0BBF, "\u00B9.\u0B9C\u0BCB\u0BA4\u0BBF" = \u0B9A\u0BC2.\u0B9C\u0BCB\u0BA4\u0BBF.
+          if (tamilish) text = text.replace(INITIAL_BEFORE_DOT(escaped), `$1${tamil}`);
         }
       }
 
@@ -598,6 +609,8 @@ export function repairMixedLegacyArtifacts(input: string): string {
         text = text.replace(new RegExp(`${escaped}([\u0B80-\u0BFF])`, 'g'), `${tamil}$1`);
         // Handle dot-separated Tamil abbreviations like "ஆர்.z." -> "ஆர்.சி."
         text = text.replace(new RegExp(`([\u0B80-\u0BFF]\\.)\\s*${escaped}(?=\\.|\\s|$)`, 'g'), `$1${tamil}`);
+        // Name initial before a dot: "{.\u0BA8\u0BA8\u0BCD\u0BA4\u0BBF\u0BA9\u0BBF" = \u0B9C\u0BBF.\u0BA8\u0BA8\u0BCD\u0BA4\u0BBF\u0BA9\u0BBF, "}.\u0BB2\u0BC6\u0BB5\u0BC7" = \u0B9F\u0BBF.\u0BB2\u0BC6\u0BB5\u0BC7.
+        if (tamilish) text = text.replace(INITIAL_BEFORE_DOT(escaped), `$1${tamil}`);
         // Reference numbers "\u0BA8.\u0B95.\u0B8E\u0BA3\u0BCD. 009959/}(3)/2026": a section letter between "/" and "(" or "/".
         if (tamilish) text = text.replace(new RegExp(`(\\d/)${escaped}(?=[(/])`, 'g'), `$1${tamil}`);
       }

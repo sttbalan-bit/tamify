@@ -1786,6 +1786,104 @@ await (async () => {
 })();
 
 // -------------------------------------------------------------
+// TEST GROUP 26: Legacy glyph codes used as name initials (seniority list Excel)
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 26: Legacy glyph initials ---');
+await (async () => {
+  const { repairMixedLegacyArtifacts } = await import('./src/lib/legacyConverters');
+  // Verified against the rendered PDF: "{"=ஜி, "}"=டி, "®"=பு, "¹"=சூ.
+  const JI = 'ஜி', DI = 'டி', PU = 'பு', SUU = 'சூ';
+  const NANDHINI = 'நந்தினி';
+  const MALATHI = 'மாலதி';
+  const JOTHI = 'ஜோதி';
+  const LEVE = 'லெவே';
+  const DARAGAT = 'டாரகட்';
+  const BALA = 'பாலா';
+  const got = [
+    repairMixedLegacyArtifacts(`{.${NANDHINI}`),
+    repairMixedLegacyArtifacts(`®.${MALATHI}`),
+    repairMixedLegacyArtifacts(`¹.${JOTHI}`),
+    repairMixedLegacyArtifacts(`${DARAGAT} }.${LEVE}`),
+    repairMixedLegacyArtifacts(`${BALA}{`),
+  ];
+  const want = [`${JI}.${NANDHINI}`, `${PU}.${MALATHI}`, `${SUU}.${JOTHI}`, `${DARAGAT} ${DI}.${LEVE}`, `${BALA}${JI}`];
+  assert(
+    got.every((g, i) => g === want[i]),
+    'Legacy glyph codes decode when used as a name initial before a dot ({=ji, }=di, ®=pu, ¹=suu)',
+    JSON.stringify(got)
+  );
+  // English text with the same symbols must stay untouched.
+  const eng = ['Brand®. Next', 'x.y = {a}.', 'Copyright ®.'];
+  assert(
+    eng.every((e) => repairMixedLegacyArtifacts(e) === e),
+    'Initial-dot rule leaves English text with the same symbols alone',
+    JSON.stringify(eng.map((e) => repairMixedLegacyArtifacts(e)))
+  );
+})();
+
+// -------------------------------------------------------------
+// TEST GROUP 27: Offline Tamil grammar check (reply editor, PDF->Word text)
+// -------------------------------------------------------------
+console.log('\n--- TEST GROUP 27: Offline grammar check ---');
+await (async () => {
+  const { checkTamilText, applyGrammarIssues } = await import('./src/lib/tamilGrammar');
+  const { checkResultLines, applyResultIssues } = await import('./src/lib/resultGrammar');
+  const { usableLayout } = await import('./src/lib/layoutModel');
+  const ANTHA_KADITHAM = 'அந்த கடிதம்';
+  const ANTHAK = 'அந்தக்';
+  const THANGAL_THERI = 'தங்களுக்கு தெரிவிக்கப்படுகிறது';
+  const THANGALUKKUTH = 'தங்களுக்குத்';
+  const ANUPPA_WRONG = 'பணிந்து அனுப்பபடுகிறது';
+  const ANUPPA_RIGHT = 'பணிந்து அனுப்பப்படுகிறது';
+  const SEYDHUK = 'செய்துக் கொள்ள';
+  const SEYDHU = 'செய்து';
+  const PANI_WRONG = 'பனியில் சேர்ந்த';
+  const PANIYIL = 'பணியில்';
+  const OK = [
+    'உள்ள கடிதம்', // relative participle: no doubling
+    'தக்க பதில்', // adjective
+    'க.இரா.முத்து கிருஷ்ணன்', // a name
+    'மீண்டும் மீண்டும்', // idiomatic repeat
+    'தலைமை ஆசிரியர்',
+    'சோதனை செய்து', // noun ending in ை, not accusative
+    'அந்தக் கடிதம்', // already correct
+  ];
+  const fix = (t: string) => applyGrammarIssues(t, checkTamilText(t));
+  const got = [fix(ANTHA_KADITHAM), fix(THANGAL_THERI), fix(ANUPPA_WRONG), fix(SEYDHUK), fix(PANI_WRONG)];
+  assert(
+    got[0].startsWith(ANTHAK + ' ') &&
+      got[1].startsWith(THANGALUKKUTH + ' ') &&
+      got[2] === ANUPPA_RIGHT &&
+      got[3].startsWith(SEYDHU + ' ') &&
+      got[4].startsWith(PANIYIL),
+    'Grammar check fixes sandhi (doubling / no doubling), the -ppadu passive and a common misspelling',
+    JSON.stringify(got)
+  );
+  const falseAlarms = OK.filter((t) => checkTamilText(t).length > 0);
+  assert(falseAlarms.length === 0, 'Grammar check stays quiet on correct text, names and idioms', JSON.stringify(falseAlarms));
+
+  // PDF->Word: accepting a fix keeps the exact layout and patches the layout text too.
+  const LETTER = 'இணைக்கப்பட்டு தங்களுக்கு பணிந்து அனுப்பபடுகிறது.';
+  const doc: any = {
+    fullUnicodeText: LETTER,
+    lines: [{ id: 'l1', tamilText: LETTER, words: [] }],
+    tables: [],
+    pdfLayout: {
+      textSignature: LETTER,
+      pages: [{ width: 595, height: 842, items: [{ kind: 'line', top: 100, bottom: 112, x0: 72, x1: 520, size: 12, bold: false, segs: [{ x0: 72, x1: 520, text: LETTER }] }] }],
+    },
+  };
+  const issues = checkResultLines(doc);
+  const { result, layoutKept } = applyResultIssues(doc, issues);
+  const seg = (usableLayout(result) as any)?.pages[0].items[0].segs[0].text;
+  assert(
+    issues.length === 3 && layoutKept && seg === result.fullUnicodeText && result.fullUnicodeText.includes(ANUPPA_RIGHT) && checkResultLines(result).length === 0,
+    'Accepting grammar fixes on PDF text keeps the exact Word layout in step',
+    JSON.stringify({ n: issues.length, layoutKept, seg, text: result.fullUnicodeText })
+  );
+})();
+
+// -------------------------------------------------------------
 // SUMMARY
 // -------------------------------------------------------------
 console.log('\n================================================================');

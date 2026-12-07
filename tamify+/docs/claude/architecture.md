@@ -30,6 +30,16 @@
   (phrase bank), `tamilFonts` (TAU font names; not bundled), `DictationField`
   (mic + keyboard modes + insert handle), `DownloadsButton` (recent downloads
   registry in `androidBridge`).
+- Grammar check (offline, automatic): `tamilGrammar` (conservative rules:
+  sandhi doubling / no doubling, -ப்படு passive, official-word misspellings,
+  space before comma, repeated word; names after initials skipped),
+  `resultGrammar` (per-line check of a converted document; accepted fixes also
+  patch the PDF layout via `layoutText.patchLayoutText`, so exact-layout Word
+  stays on — if the match count differs it lapses to the plain exporter),
+  `GrammarCheckPanel` (count pill, accept / ignore / accept all; used in
+  ReplyLetterWorkspace `#grammar-reply`, `#grammar-reply-content` and
+  WorkWorkspace `#grammar-document`). The older `openTamilEngine.validateTamilSandhi`
+  is too loose for automatic use (flags every ை-ending word).
 - `modelTemplate`: a digital-PDF department model letter becomes an exact
   template; header values + பெறுநர் filled, body replaced by the reply
   (`buildReplyParagraphs`); draft.template → Word/PDF/JPEG via the layout.

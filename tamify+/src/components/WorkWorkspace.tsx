@@ -38,6 +38,8 @@ import {
 import { SavedFileBanner } from './SavedFileBanner';
 import { useTamilSpeech } from './useTamilSpeech';
 import { SAMPLE_DOCUMENTS } from '../lib/sampleDocuments';
+import { GrammarCheckPanel } from './GrammarCheckPanel';
+import { applyResultIssues, checkResultLines, type LineIssue } from '../lib/resultGrammar';
 
 interface WorkWorkspaceProps {
   workflowMode?: 'pdf_word' | 'pdf_excel';
@@ -107,6 +109,16 @@ export const WorkWorkspace: React.FC<WorkWorkspaceProps> = ({
   const [editingLineId, setEditingLineId] = useState<string | null>(null);
   const [lineEditText, setLineEditText] = useState<string>('');
   const [outputSearchQuery, setOutputSearchQuery] = useState<string>('');
+  // Automatic offline grammar check of the converted text (line by line).
+  const docIssues = React.useMemo(() => checkResultLines(currentResult), [currentResult]);
+  const [layoutLost, setLayoutLost] = useState(false);
+  useEffect(() => setLayoutLost(false), [currentResult?.metadata]); // a new document
+  const acceptDocIssues = (list: LineIssue[]) => {
+    if (!currentResult) return;
+    const { result, layoutKept } = applyResultIssues(currentResult, list);
+    if (currentResult.pdfLayout && !layoutKept) setLayoutLost(true);
+    onUpdateResult(result);
+  };
   const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({});
 
   // Auto-scroll to Work Output on mobile when a conversion completes
@@ -984,6 +996,18 @@ export const WorkWorkspace: React.FC<WorkWorkspaceProps> = ({
                     className="input pl-10 py-2"
                   />
                 </div>
+              )}
+
+              <GrammarCheckPanel
+                id="grammar-document"
+                issues={docIssues}
+                onAccept={(i) => acceptDocIssues([i as LineIssue])}
+                onAcceptAll={(list) => acceptDocIssues(list as LineIssue[])}
+              />
+              {layoutLost && (
+                <p className="tamil text-[11px] text-muted -mt-1">
+                  ஒரு திருத்தத்தை PDF வடிவத்தில் பொருத்த முடியவில்லை; Word கோப்பு எளிய வடிவில் உருவாகும். · Exact PDF layout is off after this edit.
+                </p>
               )}
 
               {/* Converted Unicode Text Lines Area */}

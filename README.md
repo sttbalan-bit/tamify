@@ -26,6 +26,7 @@ format of your own department's model letter.
 - Fixes common Tamil glyph-order problems in legacy PDFs, such as லை, ரை, கை or பொ appearing shuffled.
 - Choice of Word font, including the TAU family (TAU-Marutham and others) and Noto Sans Tamil.
 - **Line editor:** correct any line before export, and hear any line read aloud.
+- **Automatic grammar check** (offline): suggests sandhi fixes (e.g. அந்த கடிதம் → அந்தக் கடிதம்) and common spelling fixes; accept or ignore each one. Accepted fixes keep the exact Word layout.
 - Input by file upload, phone camera, or pasted legacy-font text.
 
 ### 2. PDF → Excel
@@ -41,6 +42,7 @@ format of your own department's model letter.
 - **Tamil keyboards** built in, with no install needed:
   - **Tamil99**, the Tamil Nadu Government standard layout.
   - **Phonetic**: type `thalaimai aasiriyar` and get தலைமை ஆசிரியர்.
+- **Automatic grammar check** in the reply editor, offline: sandhi, -ப்படு forms and common official-word misspellings, with accept / ignore.
 - **Official phrase bank:** tap ready-made sentences in Tamil government style to insert them at the cursor.
   There are five groups: opening, action, deadline, information and closing.
 - Link to the Tamil Virtual Academy dictionaries for word lookup.

@@ -46,6 +46,8 @@ import { buildReplyParagraphs } from '../lib/replyLetterGenerator';
 import { IncomingLetterView, LayoutLetterView, WordPageView } from './LetterPreviews';
 import { DictationField, type DictationFieldHandle } from './DictationField';
 import { PhraseBank } from './PhraseBank';
+import { GrammarCheckPanel, useGrammarIssues } from './GrammarCheckPanel';
+import { applyGrammarIssue, applyGrammarIssues } from '../lib/tamilGrammar';
 import { TAU_FONTS, TVA_FONTS_URL, type TamilWordFont } from '../lib/tamilFonts';
 
 interface ReplyLetterWorkspaceProps {
@@ -102,6 +104,9 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
   const [isGenerating, setIsGenerating] = useState(false);
   const [draft, setDraft] = useState<ReturnLetterDraft | null>(null);
   const [editedBody, setEditedBody] = useState('');
+  // Automatic offline grammar check of the reply content and the final reply text.
+  const contentIssues = useGrammarIssues(customInstruction);
+  const replyIssues = useGrammarIssues(editedBody);
   const [savingFormat, setSavingFormat] = useState<LetterFormat | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -719,6 +724,16 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
                 onChange={setCustomInstruction}
                 placeholder="எ.கா. 15 நாட்களுக்குள் நேரில் ஆஜராகவும்..."
               />
+              {customInstruction.trim() && (
+                <div className="mt-2">
+                  <GrammarCheckPanel
+                    id="grammar-reply-content"
+                    issues={contentIssues}
+                    onAccept={(i) => setCustomInstruction((t) => applyGrammarIssue(t, i))}
+                    onAcceptAll={(list) => setCustomInstruction((t) => applyGrammarIssues(t, list))}
+                  />
+                </div>
+              )}
             </div>
           </div>
 
@@ -855,6 +870,14 @@ export const ReplyLetterWorkspace: React.FC<ReplyLetterWorkspaceProps> = ({
                     </p>
                   )}
                   <PhraseBank onPick={(p) => replyEditorRef.current?.insert(p)} />
+                  <div className="mb-3">
+                    <GrammarCheckPanel
+                      id="grammar-reply"
+                      issues={replyIssues}
+                      onAccept={(i) => setEditedBody((t) => applyGrammarIssue(t, i))}
+                      onAcceptAll={(list) => setEditedBody((t) => applyGrammarIssues(t, list))}
+                    />
+                  </div>
                   <DictationField
                     ref={replyEditorRef}
                     id="reply-edit-text"
