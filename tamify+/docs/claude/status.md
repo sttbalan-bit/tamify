@@ -12,7 +12,10 @@ _Last updated: 2026-12-07 (seniority-list Excel: legacy glyph initials fixed)_
 - Root `README.md` (repo `D:/tamify+`) is the full feature README; `tamify+/README.md` is a short dev quick start.
 - `npm test` **133/133**, `npm run lint` clean, `npm run build` passes, debug APK builds.
 - `Android/tamify-debug.apk` rebuilt 2026-12-07 18:44 (initials fix + offline grammar check).
-  **Not committed/pushed yet** (user did not ask; GitHub `main` still has the 2026-12-06 APK).
+  Committed + pushed to GitHub `main` as `c50ac12` (2026-12-07). Google Drive upload NOT done:
+  no Drive connector / Drive for desktop on this PC; dated copy left at
+  `Downloads/Tamify-2026-12-07.apk` for the user to upload by hand.
+- User said to leave the shared-API-key idea for now (2026-12-07).
 - 2026-12-07 **offline grammar check** (level 1 of 2; user chose level 1 only) in the reply editor,
   reply-content field and PDF→Word/scan text. Precision run on 5 real letters + the 646-row list:
   12 suggestions, all genuine after the name-after-initials skip (found a real error in the CEO
