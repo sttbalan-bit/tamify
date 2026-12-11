@@ -11,6 +11,7 @@ import os
 import shutil
 import re
 import json
+import time
 from typing import Dict, List, Any, Optional, Tuple
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
@@ -333,10 +334,12 @@ def _resolve_tesseract_cmd(explicit: Optional[str] = None) -> Optional[str]:
 def run_offline_ocr(
     file_path: str,
     encoding_hint: str = "AUTO_DETECT",
-    tesseract_cmd: Optional[str] = None
+    tesseract_cmd: Optional[str] = None,
+    profiler=None,
 ) -> Dict[str, Any]:
     """
     Executes end-to-end offline OCR and morphological structuring on a PDF or Image.
+    profiler: optional TamifyPipelineProfiler; gets per-page OCR time for PDFs.
     """
     if pytesseract:
         resolved_tesseract = _resolve_tesseract_cmd(tesseract_cmd)
@@ -359,13 +362,20 @@ def run_offline_ocr(
         page_count = len(images)
         extracted_pages = []
 
+        prev_end = time.perf_counter()
         for p_num, img in enumerate(images):
+            t0 = time.perf_counter()
             preprocessed = preprocess_image_for_ocr(img)
             if pytesseract:
                 page_text = pytesseract.image_to_string(preprocessed, lang='tam+eng', config='--psm 3')
             else:
                 page_text = f"[OCR library pytesseract not installed; page {p_num+1}]"
             extracted_pages.append(page_text)
+            t1 = time.perf_counter()
+            if profiler is not None:
+                # Pages are pre-rendered and OCR'd in sequence, so the wait between pages is ~0 here.
+                profiler.record_page(p_num, (t1 - t0) * 1000.0, (t0 - prev_end) * 1000.0)
+            prev_end = t1
         
         full_text = "\n\n".join(extracted_pages)
     elif ext in ['.png', '.jpg', '.jpeg', '.webp', '.tiff', '.bmp']:

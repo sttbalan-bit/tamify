@@ -1,8 +1,12 @@
 # Status
 
-_Last updated: 2026-12-07 (seniority-list Excel: legacy glyph initials fixed)_
+_Last updated: 2026-12-11 (Python suite: page profiler)_
 
 ## Current state
+- 2026-12-11 (uncommitted): `python_offline_suite/tamify_wheelbase_profiler.py` (user-supplied) wired
+  into `run_offline_ocr(profiler=...)` and `cli_batch.py --profile`; 7 unittest tests pass incl. a real
+  Tesseract run. Pipeline is sequential (pages pre-rendered), so `queue_wait_ms` ≈ 0 and recovery /
+  efficiency are trivial; only slow-page counts mean something until a render/OCR queue exists.
 - All work merged to **`main`** (fast-forward, `c791697` + `a05ec75`) and pushed to
   `origin` (github.com/sttbalan-bit/tamify) on 2026-12-06. No `gh` CLI on this PC.
 - GitHub now has only `main`. Old unmerged branches `android-version` (11 commits) and

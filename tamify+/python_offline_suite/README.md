@@ -41,6 +41,10 @@ To convert a whole folder of scanned PDFs or images into `.docx`:
 ```bash
 python cli_batch.py --input-dir ./my_scanned_orders --output-dir ./converted_docx --format docx
 ```
+Add `--profile` to print, per PDF, how many pages took over 450 ms to OCR (`tamify_wheelbase_profiler.py`).
+Pages are OCR'd one after another, so its recovery/efficiency numbers stay near 0 ms / 100% for now.
+
+Tests: `python -m unittest test_wheelbase_profiler -v` (the OCR test skips if Tesseract is missing).
 
 ---
 

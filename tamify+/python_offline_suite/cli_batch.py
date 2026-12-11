@@ -11,6 +11,7 @@ import argparse
 import time
 from tamil_ocr_engine import run_offline_ocr
 from tamil_docx_exporter import export_tamil_docx
+from tamify_wheelbase_profiler import TamifyPipelineProfiler
 
 def main():
     parser = argparse.ArgumentParser(description="Tamil Offline OCR & DOCX Batch Processor")
@@ -18,6 +19,7 @@ def main():
     parser.add_argument("--output-dir", "-o", default="./output_docx", help="Path to output directory")
     parser.add_argument("--encoding", "-e", default="AUTO_DETECT", choices=["AUTO_DETECT", "BAMINI", "TAM", "TAB", "VAANAVIL", "UNICODE"], help="Legacy font encoding standard")
     parser.add_argument("--format", "-f", default="docx", choices=["docx", "txt", "json", "all"], help="Export format")
+    parser.add_argument("--profile", action="store_true", help="Print per-PDF slow-page summary (pages over 450 ms OCR)")
 
     args = parser.parse_args()
 
@@ -50,7 +52,8 @@ def main():
         print(f"[{idx+1}/{total}] Processing: {os.path.basename(file_path)}...", end="", flush=True)
 
         try:
-            res = run_offline_ocr(file_path, args.encoding)
+            profiler = TamifyPipelineProfiler() if args.profile else None
+            res = run_offline_ocr(file_path, args.encoding, profiler=profiler)
 
             if args.format in ['docx', 'all']:
                 docx_path = os.path.join(args.output_dir, f"{base_name}_Converted.docx")
@@ -67,6 +70,8 @@ def main():
                     tf.write(res.get("fullUnicodeText", ""))
 
             print(" [OK]")
+            if profiler is not None:
+                print(f"    profile: {profiler.summary()}")
             success_count += 1
         except Exception as e:
             print(f" [FAILED: {e}]")
